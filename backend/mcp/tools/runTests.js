@@ -1,0 +1,137 @@
+import { exec } from 'child_process';
+import { promisify } from 'util';
+import { callAI } from '../utils/ai.js';
+import { logger } from '../utils/logger.js';
+import path from 'path';
+
+const execAsync = promisify(exec);
+
+/**
+ * Run tests and summarize results
+ */
+export async function runTests(testPath = null, options = {}) {
+  try {
+    const testCommand = testPath 
+      ? `npx jest ${testPath} --json`
+      : 'npx jest --json';
+    
+    logger.info(`Running tests: ${testCommand}`);
+    
+    let testOutput;
+    try {
+      const { stdout, stderr } = await execAsync(testCommand, {
+        cwd: options.cwd || process.cwd(),
+        timeout: 60000 // 60 second timeout
+      });
+      testOutput = stdout || stderr;
+    } catch (error) {
+      // Jest returns non-zero exit code on test failures, but still outputs JSON
+      testOutput = error.stdout || error.stderr || error.message;
+    }
+    
+    // Parse Jest JSON output
+    let testResults;
+    try {
+      testResults = JSON.parse(testOutput);
+    } catch (parseError) {
+      // If JSON parsing fails, try to extract summary
+      logger.warn('Failed to parse Jest JSON output, using raw output');
+      return {
+        success: false,
+        summary: {
+          total: 0,
+          passed: 0,
+          failed: 0,
+          skipped: 0
+        },
+        raw: testOutput,
+        error: 'Could not parse test results'
+      };
+    }
+    
+    // Extract test summary
+    const summary = {
+      total: testResults.numTotalTests || 0,
+      passed: testResults.numPassedTests || 0,
+      failed: testResults.numFailedTests || 0,
+      skipped: testResults.numPendingTests || 0,
+      duration: testResults.startTime ? 
+        (Date.now() - testResults.startTime) / 1000 : 0
+    };
+    
+    // Extract failed tests
+    const failures = [];
+    if (testResults.testResults) {
+      for (const testFile of testResults.testResults) {
+        if (testFile.status === 'failed') {
+          for (const assertion of testFile.assertionResults || []) {
+            if (assertion.status === 'failed') {
+              failures.push({
+                file: testFile.name,
+                test: assertion.title,
+                message: assertion.failureMessages?.[0] || 'Test failed',
+                duration: assertion.duration
+              });
+            }
+          }
+        }
+      }
+    }
+    
+    // Generate AI summary
+    let aiSummary = null;
+    if (failures.length > 0) {
+      const failureSummary = failures.map(f => 
+        `- ${f.test} in ${path.basename(f.file)}: ${f.message.substring(0, 200)}`
+      ).join('\n');
+      
+      const prompt = `Summarize these test failures and provide actionable insights:
+
+Test Summary:
+- Total: ${summary.total}
+- Passed: ${summary.passed}
+- Failed: ${summary.failed}
+- Skipped: ${summary.skipped}
+
+Failures:
+${failureSummary}
+
+Provide:
+1. Common patterns in failures
+2. Likely root causes
+3. Suggested fixes
+4. Priority order for addressing issues
+
+Format in clear markdown.`;
+
+      try {
+        aiSummary = await callAI(prompt);
+      } catch (error) {
+        logger.warn('AI summary generation failed:', error);
+      }
+    }
+    
+    return {
+      success: summary.failed === 0,
+      summary,
+      failures: failures.slice(0, 20), // Limit to 20 failures
+      passed: summary.passed,
+      failed: summary.failed,
+      aiSummary,
+      raw: testResults
+    };
+  } catch (error) {
+    logger.error('Error running tests:', error);
+    return {
+      success: false,
+      error: error.message,
+      summary: {
+        total: 0,
+        passed: 0,
+        failed: 0,
+        skipped: 0
+      }
+    };
+  }
+}
+
