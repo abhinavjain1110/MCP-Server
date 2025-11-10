@@ -168,6 +168,7 @@ import { config } from '../config.js';
 import { logger } from '../utils/logger.js';
 import sqlite3 from 'sqlite3';
 import { open } from 'sqlite';
+import { fileURLToPath } from 'url';
 
 let db = null;
 
@@ -347,22 +348,29 @@ export async function getIndexStats() {
 }
 
 /**
- * Auto-run when executed directly
+ * Auto-run when executed directly (cross-platform safe)
  */
-if (import.meta.url === `file://${process.argv[1]}`) {
-  try {
-    const repoPath = config.repo.path;
-    console.log(`🚀 Starting RAG indexing for: ${repoPath}`);
+const currentFile = fileURLToPath(import.meta.url);
+const executedFile = path.resolve(process.argv[1] || '');
 
-    const result = await indexRepository(repoPath);
-    console.log(`✅ Indexing finished successfully:`, result);
+if (currentFile === executedFile || currentFile.endsWith('indexer.js')) {
+  console.log('🔧 Indexer script invoked directly');
+  console.log('📂 Current working directory:', process.cwd());
 
-    const stats = await getIndexStats();
-    console.log(`📊 Indexed ${stats.total_files} files, ${stats.total_chunks} total chunks.`);
-  } catch (error) {
-    console.error(`❌ Indexing failed:`, error);
-    process.exit(1);
-  } finally {
-    process.exit(0);
-  }
+  (async () => {
+    try {
+      const repoPath = config.repo.path;
+      console.log(`🚀 Starting RAG indexing for: ${repoPath}`);
+
+      const result = await indexRepository(repoPath);
+      console.log(`✅ Indexing finished successfully:`, result);
+
+      const stats = await getIndexStats();
+      console.log(`📊 Indexed ${stats.total_files} files, ${stats.total_chunks} total chunks.`);
+    } catch (error) {
+      console.error(`❌ Indexing failed:`, error);
+    } finally {
+      //process.exit(0);
+    }
+  })();
 }
