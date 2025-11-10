@@ -162,6 +162,7 @@
 import fs from 'fs/promises';
 import path from 'path';
 import { glob } from 'glob';
+import crypto from 'crypto';
 import { embedText } from './embedder.js';
 import { config } from '../config.js';
 import { logger } from '../utils/logger.js';
@@ -192,12 +193,22 @@ async function initDB() {
         start_line INTEGER,
         end_line INTEGER,
         embedding BLOB,
-        metadata TEXT
+        metadata TEXT,
+        hash TEXT
       );
     `);
+
     await db.exec(`CREATE INDEX IF NOT EXISTS idx_file_path ON embeddings(file_path);`);
   }
   return db;
+}
+
+/**
+ * Generate a hash of file content (used to skip unchanged files)
+ */
+async function hashFile(filePath) {
+  const content = await fs.readFile(filePath, 'utf-8');
+  return crypto.createHash('sha256').update(content).digest('hex');
 }
 
 /**
@@ -241,7 +252,7 @@ function chunkText(text, maxChunkSize = 500) {
 /**
  * Index a single file
  */
-async function indexFile(filePath) {
+async function indexFile(filePath, hash) {
   try {
     const content = await fs.readFile(filePath, 'utf-8');
     const chunks = chunkText(content);
@@ -250,8 +261,8 @@ async function indexFile(filePath) {
     await db.run('DELETE FROM embeddings WHERE file_path = ?', filePath);
 
     const insertStmt = await db.prepare(`
-      INSERT INTO embeddings (file_path, content, start_line, end_line, embedding, metadata)
-      VALUES (?, ?, ?, ?, ?, ?)
+      INSERT INTO embeddings (file_path, content, start_line, end_line, embedding, metadata, hash)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
     `);
 
     for (const chunk of chunks) {
@@ -264,7 +275,8 @@ async function indexFile(filePath) {
         chunk.startLine,
         chunk.endLine,
         embeddingBlob,
-        JSON.stringify({ type: path.extname(filePath) })
+        JSON.stringify({ type: path.extname(filePath) }),
+        hash
       );
     }
 
@@ -285,8 +297,6 @@ export async function indexRepository(repoPath = config.repo.path) {
   logger.info(`Starting repository indexing: ${repoPath}`);
   const db = await initDB();
 
-  await db.run('DELETE FROM embeddings');
-
   const patterns = config.repo.indexPaths;
   const files = [];
 
@@ -302,12 +312,24 @@ export async function indexRepository(repoPath = config.repo.path) {
   logger.info(`Found ${files.length} files to index`);
 
   let totalChunks = 0;
-  for (const file of files) {
-    totalChunks += await indexFile(file);
+  let skipped = 0;
+
+  for (const [i, file] of files.entries()) {
+    const fileHash = await hashFile(file);
+    const existing = await db.get('SELECT hash FROM embeddings WHERE file_path = ? LIMIT 1', file);
+
+    if (existing && existing.hash === fileHash) {
+      logger.info(`⏩ Skipping unchanged file: ${path.basename(file)} (${i + 1}/${files.length})`);
+      skipped++;
+      continue;
+    }
+
+    logger.info(`⚙️ Indexing file (${i + 1}/${files.length}): ${path.basename(file)}`);
+    totalChunks += await indexFile(file, fileHash);
   }
 
-  logger.info(`Indexing complete: ${totalChunks} chunks indexed`);
-  return { files: files.length, chunks: totalChunks };
+  logger.info(`Indexing complete: ${totalChunks} new chunks indexed, ${skipped} files skipped`);
+  return { files: files.length, chunks: totalChunks, skipped };
 }
 
 /**
@@ -321,6 +343,26 @@ export async function getIndexStats() {
       COUNT(DISTINCT file_path) as total_files
     FROM embeddings
   `);
-
   return stats;
+}
+
+/**
+ * Auto-run when executed directly
+ */
+if (import.meta.url === `file://${process.argv[1]}`) {
+  try {
+    const repoPath = config.repo.path;
+    console.log(`🚀 Starting RAG indexing for: ${repoPath}`);
+
+    const result = await indexRepository(repoPath);
+    console.log(`✅ Indexing finished successfully:`, result);
+
+    const stats = await getIndexStats();
+    console.log(`📊 Indexed ${stats.total_files} files, ${stats.total_chunks} total chunks.`);
+  } catch (error) {
+    console.error(`❌ Indexing failed:`, error);
+    process.exit(1);
+  } finally {
+    process.exit(0);
+  }
 }
