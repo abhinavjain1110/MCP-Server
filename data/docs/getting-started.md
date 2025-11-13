@@ -48,3 +48,4 @@ Welcome to DevInsight! This guide will help you get started with the AI-powered 
 - Use specific file paths for best results
 - The AI works better with context, so index related files together
 
+

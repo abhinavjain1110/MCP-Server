@@ -118,3 +118,4 @@ function extractSuggestions(analysis) {
   return suggestions.slice(0, 5);
 }
 
+

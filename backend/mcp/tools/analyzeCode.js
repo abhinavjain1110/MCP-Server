@@ -171,3 +171,4 @@ function findDuplicatePatterns(lines) {
   return duplicates.slice(0, 5); // Limit to 5
 }
 
+

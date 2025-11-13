@@ -1,58 +1,178 @@
-import React from 'react';
+import React, { useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
 import { vscDarkPlus } from 'react-syntax-highlighter/dist/esm/styles/prism';
 import CodeDiffViewer from './CodeDiffViewer';
 
+// Tool icons mapping
+const toolIcons = {
+  analyzeCode: '📊',
+  explainCode: '💡',
+  findBug: '🐛',
+  refactor: '🔧',
+  runTests: '🧪',
+  gitHistory: '📜',
+};
+
+// Tool colors mapping
+const toolColors = {
+  analyzeCode: { bg: 'from-blue-50 to-cyan-50', border: 'border-blue-200', text: 'text-blue-700', badge: 'bg-blue-100 text-blue-700' },
+  explainCode: { bg: 'from-purple-50 to-pink-50', border: 'border-purple-200', text: 'text-purple-700', badge: 'bg-purple-100 text-purple-700' },
+  findBug: { bg: 'from-red-50 to-orange-50', border: 'border-red-200', text: 'text-red-700', badge: 'bg-red-100 text-red-700' },
+  refactor: { bg: 'from-indigo-50 to-violet-50', border: 'border-indigo-200', text: 'text-indigo-700', badge: 'bg-indigo-100 text-indigo-700' },
+  runTests: { bg: 'from-green-50 to-emerald-50', border: 'border-green-200', text: 'text-green-700', badge: 'bg-green-100 text-green-700' },
+  gitHistory: { bg: 'from-amber-50 to-yellow-50', border: 'border-amber-200', text: 'text-amber-700', badge: 'bg-amber-100 text-amber-700' },
+};
+
 export default function MessageBubble({ message }) {
   const isUser = message.role === 'user';
+  const [copied, setCopied] = useState(false);
+
+  // Copy to clipboard function
+  const copyToClipboard = async (text) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch (err) {
+      console.error('Failed to copy:', err);
+    }
+  };
+
+  // Reusable markdown renderer with syntax highlighting
+  const renderMarkdown = (content) => {
+    if (!content) return null;
+    return (
+      <ReactMarkdown
+        components={{
+          code({ node, inline, className, children, ...props }) {
+            const match = /language-(\w+)/.exec(className || '');
+            const codeString = String(children).replace(/\n$/, '');
+            
+            if (!inline && match) {
+              return (
+                <div className="relative group my-4 rounded-lg overflow-hidden border border-gray-200 dark:border-gray-700 shadow-lg">
+                  <div className="flex items-center justify-between bg-gray-800 px-4 py-2">
+                    <span className="text-xs font-semibold text-gray-300 uppercase tracking-wide">
+                      {match[1]}
+                    </span>
+                    <button
+                      onClick={() => copyToClipboard(codeString)}
+                      className="text-xs text-gray-400 hover:text-white transition-colors px-2 py-1 rounded hover:bg-gray-700 flex items-center gap-1"
+                      title="Copy code"
+                    >
+                      {copied ? (
+                        <>
+                          <span>✓</span> <span>Copied!</span>
+                        </>
+                      ) : (
+                        <>
+                          <span>📋</span> <span>Copy</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                  <SyntaxHighlighter
+                    style={vscDarkPlus}
+                    language={match[1]}
+                    PreTag="div"
+                    customStyle={{
+                      margin: 0,
+                      padding: '1rem',
+                      fontSize: '0.875rem',
+                      background: '#1e1e1e',
+                    }}
+                    {...props}
+                  >
+                    {codeString}
+                  </SyntaxHighlighter>
+                </div>
+              );
+            }
+            return (
+              <code className="bg-gray-100 dark:bg-gray-800 text-pink-600 dark:text-pink-400 px-1.5 py-0.5 rounded text-sm font-mono" {...props}>
+                {children}
+              </code>
+            );
+          },
+          p: ({ children }) => <p className="mb-3 leading-relaxed text-gray-700 dark:text-gray-300">{children}</p>,
+          h1: ({ children }) => <h1 className="text-2xl font-bold mb-4 mt-6 text-gray-900 dark:text-gray-100">{children}</h1>,
+          h2: ({ children }) => <h2 className="text-xl font-bold mb-3 mt-5 text-gray-900 dark:text-gray-100">{children}</h2>,
+          h3: ({ children }) => <h3 className="text-lg font-semibold mb-2 mt-4 text-gray-900 dark:text-gray-100">{children}</h3>,
+          ul: ({ children }) => <ul className="list-disc list-inside mb-3 space-y-1 text-gray-700 dark:text-gray-300">{children}</ul>,
+          ol: ({ children }) => <ol className="list-decimal list-inside mb-3 space-y-1 text-gray-700 dark:text-gray-300">{children}</ol>,
+          li: ({ children }) => <li className="ml-4">{children}</li>,
+          blockquote: ({ children }) => (
+            <blockquote className="border-l-4 border-blue-500 pl-4 italic my-3 text-gray-600 dark:text-gray-400">
+              {children}
+            </blockquote>
+          ),
+          a: ({ href, children }) => (
+            <a href={href} className="text-blue-600 dark:text-blue-400 hover:underline" target="_blank" rel="noopener noreferrer">
+              {children}
+            </a>
+          ),
+        }}
+      >
+        {typeof content === 'string' ? content : String(content)}
+      </ReactMarkdown>
+    );
+  };
 
   const renderContent = () => {
-    if (isUser) {
-      return <p className="text-gray-800">{message.content}</p>;
-    }
+    try {
+      if (isUser) {
+        return <p className="text-white leading-relaxed">{message.content}</p>;
+      }
 
-    const data = message.data;
-    if (!data) {
-      return <ReactMarkdown>{message.content}</ReactMarkdown>;
-    }
+      const data = message.data;
+      
+      // Fallback renderer: if data is missing or is just a string, render as markdown
+      if (!data || typeof data === 'string') {
+        return renderMarkdown(data || message.content);
+      }
 
-    // Render based on tool type
-    switch (message.tool) {
+      // Render based on tool type
+      switch (message.tool) {
       case 'analyzeCode':
+        const analyzeColors = toolColors.analyzeCode;
         return (
           <div className="space-y-4">
-            <div className="bg-blue-50 p-4 rounded-lg">
-              <h3 className="font-semibold text-blue-900 mb-2">Code Analysis</h3>
-              <div className="grid grid-cols-2 gap-4 text-sm">
-                <div>
-                  <span className="text-gray-600">Total Lines:</span>
-                  <span className="ml-2 font-semibold">{data.metrics?.totalLines}</span>
+            <div className={`bg-gradient-to-br ${analyzeColors.bg} ${analyzeColors.border} border p-5 rounded-xl shadow-md`}>
+              <h3 className={`font-bold text-lg ${analyzeColors.text} mb-4 flex items-center gap-2`}>
+                <span className="text-2xl">{toolIcons.analyzeCode}</span>
+                Code Analysis
+              </h3>
+              <div className="grid grid-cols-2 gap-4">
+                <div className="bg-white/60 backdrop-blur-sm p-3 rounded-lg">
+                  <span className="text-gray-600 text-sm">Total Lines</span>
+                  <div className={`text-xl font-bold ${analyzeColors.text} mt-1`}>{data.metrics?.totalLines || 'N/A'}</div>
                 </div>
-                <div>
-                  <span className="text-gray-600">Functions:</span>
-                  <span className="ml-2 font-semibold">{data.metrics?.totalFunctions}</span>
+                <div className="bg-white/60 backdrop-blur-sm p-3 rounded-lg">
+                  <span className="text-gray-600 text-sm">Functions</span>
+                  <div className={`text-xl font-bold ${analyzeColors.text} mt-1`}>{data.metrics?.totalFunctions || 'N/A'}</div>
                 </div>
-                <div>
-                  <span className="text-gray-600">Avg Complexity:</span>
-                  <span className="ml-2 font-semibold">{data.metrics?.avgCyclomatic}</span>
+                <div className="bg-white/60 backdrop-blur-sm p-3 rounded-lg">
+                  <span className="text-gray-600 text-sm">Avg Complexity</span>
+                  <div className={`text-xl font-bold ${analyzeColors.text} mt-1`}>{data.metrics?.avgCyclomatic || 'N/A'}</div>
                 </div>
-                <div>
-                  <span className="text-gray-600">Maintainability:</span>
-                  <span className="ml-2 font-semibold">{data.metrics?.maintainabilityIndex}/100</span>
+                <div className="bg-white/60 backdrop-blur-sm p-3 rounded-lg">
+                  <span className="text-gray-600 text-sm">Maintainability</span>
+                  <div className={`text-xl font-bold ${analyzeColors.text} mt-1`}>{data.metrics?.maintainabilityIndex || 'N/A'}/100</div>
                 </div>
               </div>
             </div>
             
             {data.linting && (data.linting.warnings > 0 || data.linting.errors > 0) && (
-              <div className="bg-yellow-50 p-4 rounded-lg">
-                <h4 className="font-semibold text-yellow-900 mb-2">
+              <div className="bg-gradient-to-br from-yellow-50 to-amber-50 border border-yellow-200 p-5 rounded-xl shadow-md">
+                <h4 className="font-bold text-yellow-900 mb-3 flex items-center gap-2">
+                  <span>⚠️</span>
                   Linting Issues ({data.linting.errors} errors, {data.linting.warnings} warnings)
                 </h4>
-                <div className="space-y-1 text-sm">
-                  {data.linting.issues.slice(0, 5).map((issue, idx) => (
-                    <div key={idx} className="text-yellow-800">
-                      Line {issue.line}: {issue.message}
+                <div className="space-y-2 text-sm">
+                  {data.linting.issues?.slice(0, 5).map((issue, idx) => (
+                    <div key={idx} className="bg-white/60 backdrop-blur-sm p-2 rounded text-yellow-800">
+                      <span className="font-semibold">Line {issue.line}:</span> {issue.message}
                     </div>
                   ))}
                 </div>
@@ -60,11 +180,14 @@ export default function MessageBubble({ message }) {
             )}
             
             {data.smells && data.smells.length > 0 && (
-              <div className="bg-orange-50 p-4 rounded-lg">
-                <h4 className="font-semibold text-orange-900 mb-2">Code Smells</h4>
-                <ul className="list-disc list-inside space-y-1 text-sm text-orange-800">
+              <div className="bg-gradient-to-br from-orange-50 to-red-50 border border-orange-200 p-5 rounded-xl shadow-md">
+                <h4 className="font-bold text-orange-900 mb-3 flex items-center gap-2">
+                  <span>👃</span>
+                  Code Smells
+                </h4>
+                <ul className="list-disc list-inside space-y-2 text-sm text-orange-800">
                   {data.smells.map((smell, idx) => (
-                    <li key={idx}>{smell.message}</li>
+                    <li key={idx} className="bg-white/60 backdrop-blur-sm p-2 rounded">{smell.message}</li>
                   ))}
                 </ul>
               </div>
@@ -73,72 +196,48 @@ export default function MessageBubble({ message }) {
         );
 
       case 'explainCode':
+        const explainColors = toolColors.explainCode;
         return (
           <div className="space-y-4">
-            <ReactMarkdown
-              components={{
-                code({ node, inline, className, children, ...props }) {
-                  const match = /language-(\w+)/.exec(className || '');
-                  return !inline && match ? (
-                    <SyntaxHighlighter
-                      style={vscDarkPlus}
-                      language={match[1]}
-                      PreTag="div"
-                      {...props}
-                    >
-                      {String(children).replace(/\n$/, '')}
-                    </SyntaxHighlighter>
-                  ) : (
-                    <code className={className} {...props}>
-                      {children}
-                    </code>
-                  );
-                },
-              }}
-            >
-              {data.explanation || message.content}
-            </ReactMarkdown>
+            <div className={`bg-gradient-to-br ${explainColors.bg} ${explainColors.border} border p-5 rounded-xl shadow-md`}>
+              <h3 className={`font-bold text-lg ${explainColors.text} mb-4 flex items-center gap-2`}>
+                <span className="text-2xl">{toolIcons.explainCode}</span>
+                Code Explanation
+              </h3>
+              {renderMarkdown(data.explanation || data.analysis || message.content)}
+            </div>
           </div>
         );
 
       case 'findBug':
+        const bugColors = toolColors.findBug;
         return (
           <div className="space-y-4">
-            <div className="bg-red-50 p-4 rounded-lg border-l-4 border-red-500">
-              <h3 className="font-semibold text-red-900 mb-2">Error Analysis</h3>
-              <p className="text-red-800 font-mono text-sm">{data.error}</p>
-            </div>
+            {(data.error || message.content) && (
+              <div className={`bg-gradient-to-br ${bugColors.bg} ${bugColors.border} border-l-4 border-red-500 p-5 rounded-xl shadow-md`}>
+                <h3 className={`font-bold text-lg ${bugColors.text} mb-3 flex items-center gap-2`}>
+                  <span className="text-2xl">{toolIcons.findBug}</span>
+                  Error Analysis
+                </h3>
+                <div className="bg-white/60 backdrop-blur-sm p-4 rounded-lg">
+                  <p className="text-red-800 font-mono text-sm whitespace-pre-wrap">{data.error || message.content}</p>
+                </div>
+              </div>
+            )}
             
-            <ReactMarkdown
-              components={{
-                code({ node, inline, className, children, ...props }) {
-                  const match = /language-(\w+)/.exec(className || '');
-                  return !inline && match ? (
-                    <SyntaxHighlighter
-                      style={vscDarkPlus}
-                      language={match[1]}
-                      PreTag="div"
-                      {...props}
-                    >
-                      {String(children).replace(/\n$/, '')}
-                    </SyntaxHighlighter>
-                  ) : (
-                    <code className={className} {...props}>
-                      {children}
-                    </code>
-                  );
-                },
-              }}
-            >
-              {data.rootCause || message.content}
-            </ReactMarkdown>
+            {renderMarkdown(data.rootCause || data.analysis || message.content)}
             
             {data.suggestions && data.suggestions.length > 0 && (
-              <div className="bg-green-50 p-4 rounded-lg">
-                <h4 className="font-semibold text-green-900 mb-2">Suggestions</h4>
-                <ul className="list-disc list-inside space-y-1 text-sm text-green-800">
+              <div className="bg-gradient-to-br from-green-50 to-emerald-50 border border-green-200 p-5 rounded-xl shadow-md">
+                <h4 className="font-bold text-green-900 mb-3 flex items-center gap-2">
+                  <span>💡</span>
+                  Suggestions
+                </h4>
+                <ul className="list-disc list-inside space-y-2 text-sm text-green-800">
                   {data.suggestions.map((suggestion, idx) => (
-                    <li key={idx}>{suggestion.text}</li>
+                    <li key={idx} className="bg-white/60 backdrop-blur-sm p-2 rounded">
+                      {suggestion.text || suggestion}
+                    </li>
                   ))}
                 </ul>
               </div>
@@ -147,65 +246,87 @@ export default function MessageBubble({ message }) {
         );
 
       case 'refactor':
+        const refactorColors = toolColors.refactor;
         return (
           <div className="space-y-4">
-            <div className="bg-purple-50 p-4 rounded-lg">
-              <h3 className="font-semibold text-purple-900 mb-2">Refactoring Results</h3>
-              <div className="text-sm text-purple-800 mb-4">
-                <p>Lines added: {data.changes?.linesAdded || 0}</p>
-                <p>Lines removed: {data.changes?.linesRemoved || 0}</p>
+            <div className={`bg-gradient-to-br ${refactorColors.bg} ${refactorColors.border} border p-5 rounded-xl shadow-md`}>
+              <h3 className={`font-bold text-lg ${refactorColors.text} mb-4 flex items-center gap-2`}>
+                <span className="text-2xl">{toolIcons.refactor}</span>
+                Refactoring Results
+              </h3>
+              <div className="grid grid-cols-2 gap-4">
+                <div className="bg-white/60 backdrop-blur-sm p-3 rounded-lg">
+                  <span className="text-gray-600 text-sm">Lines Added</span>
+                  <div className={`text-xl font-bold text-green-600 mt-1`}>{data.changes?.linesAdded || 0}</div>
+                </div>
+                <div className="bg-white/60 backdrop-blur-sm p-3 rounded-lg">
+                  <span className="text-gray-600 text-sm">Lines Removed</span>
+                  <div className={`text-xl font-bold text-red-600 mt-1`}>{data.changes?.linesRemoved || 0}</div>
+                </div>
               </div>
             </div>
             
             {data.diff && (
-              <CodeDiffViewer diff={data.diff} />
+              <div className="rounded-xl overflow-hidden shadow-lg">
+                <CodeDiffViewer diff={data.diff} />
+              </div>
             )}
             
             {data.rationale && (
-              <div className="bg-gray-50 p-4 rounded-lg">
-                <h4 className="font-semibold mb-2">Rationale</h4>
-                <ReactMarkdown className="text-sm">{data.rationale}</ReactMarkdown>
+              <div className="bg-gradient-to-br from-gray-50 to-slate-50 border border-gray-200 p-5 rounded-xl shadow-md">
+                <h4 className="font-bold mb-3 flex items-center gap-2">
+                  <span>📝</span>
+                  Rationale
+                </h4>
+                <div className="text-sm">{renderMarkdown(data.rationale)}</div>
               </div>
             )}
           </div>
         );
 
       case 'runTests':
+        const testColors = toolColors.runTests;
         return (
           <div className="space-y-4">
-            <div className={`p-4 rounded-lg ${data.success ? 'bg-green-50' : 'bg-red-50'}`}>
-              <h3 className="font-semibold mb-2">
+            <div className={`bg-gradient-to-br ${data.success ? 'from-green-50 to-emerald-50 border-green-200' : 'from-red-50 to-rose-50 border-red-200'} border p-5 rounded-xl shadow-md`}>
+              <h3 className={`font-bold text-lg mb-4 flex items-center gap-2 ${data.success ? 'text-green-700' : 'text-red-700'}`}>
+                <span className="text-2xl">{toolIcons.runTests}</span>
                 Test Results
                 {data.success ? ' ✅' : ' ❌'}
               </h3>
-              <div className="grid grid-cols-4 gap-4 text-sm">
-                <div>
-                  <span className="text-gray-600">Total:</span>
-                  <span className="ml-2 font-semibold">{data.summary?.total}</span>
+              <div className="grid grid-cols-4 gap-4">
+                <div className="bg-white/60 backdrop-blur-sm p-3 rounded-lg text-center">
+                  <div className="text-gray-600 text-xs mb-1">Total</div>
+                  <div className="text-xl font-bold text-gray-800">{data.summary?.total || 0}</div>
                 </div>
-                <div>
-                  <span className="text-gray-600">Passed:</span>
-                  <span className="ml-2 font-semibold text-green-600">{data.summary?.passed}</span>
+                <div className="bg-white/60 backdrop-blur-sm p-3 rounded-lg text-center">
+                  <div className="text-gray-600 text-xs mb-1">Passed</div>
+                  <div className="text-xl font-bold text-green-600">{data.summary?.passed || 0}</div>
                 </div>
-                <div>
-                  <span className="text-gray-600">Failed:</span>
-                  <span className="ml-2 font-semibold text-red-600">{data.summary?.failed}</span>
+                <div className="bg-white/60 backdrop-blur-sm p-3 rounded-lg text-center">
+                  <div className="text-gray-600 text-xs mb-1">Failed</div>
+                  <div className="text-xl font-bold text-red-600">{data.summary?.failed || 0}</div>
                 </div>
-                <div>
-                  <span className="text-gray-600">Skipped:</span>
-                  <span className="ml-2 font-semibold">{data.summary?.skipped}</span>
+                <div className="bg-white/60 backdrop-blur-sm p-3 rounded-lg text-center">
+                  <div className="text-gray-600 text-xs mb-1">Skipped</div>
+                  <div className="text-xl font-bold text-gray-600">{data.summary?.skipped || 0}</div>
                 </div>
               </div>
             </div>
             
             {data.failures && data.failures.length > 0 && (
-              <div className="bg-red-50 p-4 rounded-lg">
-                <h4 className="font-semibold text-red-900 mb-2">Failures</h4>
-                <div className="space-y-2 text-sm">
+              <div className="bg-gradient-to-br from-red-50 to-rose-50 border border-red-200 p-5 rounded-xl shadow-md">
+                <h4 className="font-bold text-red-900 mb-3 flex items-center gap-2">
+                  <span>❌</span>
+                  Failures ({data.failures.length})
+                </h4>
+                <div className="space-y-3 text-sm">
                   {data.failures.slice(0, 5).map((failure, idx) => (
-                    <div key={idx} className="text-red-800">
-                      <strong>{failure.test}</strong> in {failure.file}
-                      <p className="text-xs text-red-600 mt-1">{failure.message.substring(0, 200)}</p>
+                    <div key={idx} className="bg-white/60 backdrop-blur-sm p-3 rounded-lg text-red-800">
+                      <div className="font-semibold mb-1">
+                        <span className="text-red-600">{failure.test}</span> in <span className="text-gray-600">{failure.file}</span>
+                      </div>
+                      <p className="text-xs text-red-600 mt-1 whitespace-pre-wrap">{failure.message?.substring(0, 200) || ''}</p>
                     </div>
                   ))}
                 </div>
@@ -213,69 +334,110 @@ export default function MessageBubble({ message }) {
             )}
             
             {data.aiSummary && (
-              <ReactMarkdown className="text-sm">{data.aiSummary}</ReactMarkdown>
+              <div className="bg-gradient-to-br from-blue-50 to-indigo-50 border border-blue-200 p-5 rounded-xl shadow-md">
+                <h4 className="font-bold text-blue-900 mb-3 flex items-center gap-2">
+                  <span>🤖</span>
+                  AI Summary
+                </h4>
+                <div className="text-sm">
+                  {renderMarkdown(typeof data.aiSummary === 'string' ? data.aiSummary : (data.aiSummary.text || data.aiSummary.content || JSON.stringify(data.aiSummary)))}
+                </div>
+              </div>
             )}
+            
+            {!data.summary && !data.failures && !data.aiSummary && renderMarkdown(message.content)}
           </div>
         );
 
       case 'gitHistory':
+        const gitColors = toolColors.gitHistory;
         return (
           <div className="space-y-4">
-            <div className="bg-blue-50 p-4 rounded-lg">
-              <h3 className="font-semibold text-blue-900 mb-2">Git History</h3>
-              <p className="text-sm text-blue-800">
-                Found {data.totalCommits} commit(s) {data.query !== 'all' ? `matching "${data.query}"` : ''}
+            <div className={`bg-gradient-to-br ${gitColors.bg} ${gitColors.border} border p-5 rounded-xl shadow-md`}>
+              <h3 className={`font-bold text-lg ${gitColors.text} mb-3 flex items-center gap-2`}>
+                <span className="text-2xl">{toolIcons.gitHistory}</span>
+                Git History
+              </h3>
+              <p className="text-sm text-amber-800 bg-white/60 backdrop-blur-sm p-3 rounded-lg">
+                Found <span className="font-bold">{data.totalCommits || 0}</span> commit(s) {data.query !== 'all' ? `matching "${data.query}"` : ''}
               </p>
             </div>
             
             {data.commits && data.commits.length > 0 && (
-              <div className="space-y-2">
+              <div className="space-y-3">
                 {data.commits.slice(0, 10).map((commit, idx) => (
-                  <div key={idx} className="bg-white p-3 rounded border border-gray-200">
-                    <div className="flex items-center justify-between mb-1">
-                      <span className="font-mono text-xs text-gray-600">{commit.hash}</span>
+                  <div key={idx} className="bg-gradient-to-br from-white to-gray-50 p-4 rounded-xl border border-gray-200 shadow-sm hover:shadow-md transition-shadow">
+                    <div className="flex items-center justify-between mb-2">
+                      <span className="font-mono text-xs text-gray-500 bg-gray-100 px-2 py-1 rounded">{commit.hash?.substring(0, 7)}</span>
                       <span className="text-xs text-gray-500">{new Date(commit.date * 1000).toLocaleDateString()}</span>
                     </div>
-                    <p className="text-sm font-semibold">{commit.message}</p>
-                    <p className="text-xs text-gray-600 mt-1">
-                      {commit.author.name} • {commit.stats.insertions}+ / {commit.stats.deletions}-
-                    </p>
+                    <p className="text-sm font-semibold text-gray-900 mb-2">{commit.message}</p>
+                    <div className="flex items-center gap-3 text-xs text-gray-600">
+                      <span>👤 {commit.author?.name || 'Unknown'}</span>
+                      <span className="text-green-600">+{commit.stats?.insertions || 0}</span>
+                      <span className="text-red-600">-{commit.stats?.deletions || 0}</span>
+                    </div>
                   </div>
                 ))}
               </div>
             )}
             
             {data.summary && (
-              <ReactMarkdown className="text-sm">{data.summary}</ReactMarkdown>
+              <div className="bg-gradient-to-br from-gray-50 to-slate-50 border border-gray-200 p-5 rounded-xl shadow-md">
+                {renderMarkdown(data.summary)}
+              </div>
             )}
           </div>
         );
 
       default:
-        return <ReactMarkdown>{message.content}</ReactMarkdown>;
+        return renderMarkdown(message.content);
+    }
+    } catch (error) {
+      console.error('Error rendering message content:', error);
+      return (
+        <div className="text-red-600 text-sm">
+          <p>⚠️ Error rendering message. Displaying raw content:</p>
+          <pre className="mt-2 text-xs bg-red-50 p-2 rounded overflow-auto">
+            {typeof message.content === 'string' ? message.content : JSON.stringify(message.content || message.data || 'No content available')}
+          </pre>
+        </div>
+      );
     }
   };
 
+  const toolColor = message.tool ? toolColors[message.tool] : null;
+  
   return (
-    <div className={`flex ${isUser ? 'justify-end' : 'justify-start'}`}>
+    <div className={`flex ${isUser ? 'justify-end' : 'justify-start'} mb-6 animate-in fade-in slide-in-from-bottom-4 duration-500`}>
       <div
-        className={`max-w-2xl rounded-lg shadow-md p-4 ${
+        className={`max-w-3xl w-full rounded-2xl shadow-xl p-6 transition-all duration-300 hover:shadow-2xl ${
           isUser
-            ? 'bg-blue-600 text-white'
-            : 'bg-white text-gray-800'
+            ? 'bg-gradient-to-br from-blue-600 to-indigo-600 text-white'
+            : `bg-white text-gray-800 ${toolColor ? `border-2 ${toolColor.border}` : 'border border-gray-200'}`
         }`}
       >
-        <div className="flex items-center justify-between mb-2">
-          <span className="text-xs font-semibold opacity-75">
-            {isUser ? 'You' : 'DevInsight'}
-          </span>
+        <div className="flex items-center justify-between mb-4 pb-3 border-b border-gray-200/30">
+          <div className="flex items-center gap-3">
+            {!isUser && message.tool && (
+              <span className="text-2xl">{toolIcons[message.tool] || '💬'}</span>
+            )}
+            <span className={`text-sm font-bold ${isUser ? 'text-white' : 'text-gray-700'}`}>
+              {isUser ? 'You' : 'DevInsight'}
+            </span>
+          </div>
           {!isUser && message.tool && (
-            <span className="text-xs bg-gray-200 px-2 py-1 rounded">
+            <span className={`text-xs font-semibold px-3 py-1.5 rounded-full ${toolColor ? toolColor.badge : 'bg-gray-100 text-gray-700'}`}>
               {message.tool}
             </span>
           )}
+          {message.timestamp && (
+            <span className={`text-xs ${isUser ? 'text-blue-100' : 'text-gray-400'}`}>
+              {new Date(message.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+            </span>
+          )}
         </div>
-        <div>{renderContent()}</div>
+        <div className="prose prose-sm max-w-none">{renderContent()}</div>
       </div>
     </div>
   );

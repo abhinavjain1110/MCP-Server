@@ -150,9 +150,10 @@ function App() {
   };
 
   return (
-    <div className="flex flex-col h-screen bg-gray-100">
+    <div className="flex flex-col h-screen bg-gradient-to-br from-slate-50 via-blue-50/50 to-indigo-50/50 overflow-hidden">
       <Header />
-      <div className="flex-1 overflow-hidden">
+      <div className="flex-1 overflow-hidden relative">
+        <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_50%,rgba(59,130,246,0.05),transparent_50%)] pointer-events-none"></div>
         <ChatWindow
           messages={messages}
           onSendMessage={handleSendMessage}
@@ -164,4 +165,5 @@ function App() {
 }
 
 export default App;
+
 

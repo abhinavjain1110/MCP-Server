@@ -374,3 +374,4 @@ if (currentFile === executedFile || currentFile.endsWith('indexer.js')) {
     }
   })();
 }
+

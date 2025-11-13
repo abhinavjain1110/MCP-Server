@@ -168,3 +168,4 @@ function generateFallbackEmbedding(text) {
   const magnitude = Math.sqrt(embedding.reduce((sum, val) => sum + val * val, 0));
   return embedding.map(val => magnitude > 0 ? val / magnitude : 0);
 }
+

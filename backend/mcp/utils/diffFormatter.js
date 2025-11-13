@@ -33,3 +33,4 @@ export function generateDiffHeader(filePath, oldVersion = 'original', newVersion
   return `--- ${filePath}\t${oldVersion}\n+++ ${filePath}\t${newVersion}\n@@ -1,1 +1,1 @@\n`;
 }
 
+

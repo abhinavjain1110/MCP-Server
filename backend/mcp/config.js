@@ -78,3 +78,4 @@ export const config = {
     path: process.env.DB_PATH || './data/devinsight.db'
   }
 };
+
