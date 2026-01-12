@@ -256,8 +256,35 @@ Format the output in **clear, structured markdown**.
       }
     }
 
+    const testSuccess = summary.failed === 0;
+    
+    // Generate human-readable explanation
+    let explanation = `Test execution completed:
+
+**Summary:**
+- Total tests: ${summary.total}
+- Passed: ${summary.passed}
+- Failed: ${summary.failed}
+- Skipped: ${summary.skipped}
+- Duration: ${summary.duration ? summary.duration.toFixed(2) + 's' : 'N/A'}
+
+${testSuccess ? '✅ All tests passed!' : `❌ ${summary.failed} test(s) failed.`}`;
+
+    if (failures.length > 0) {
+      explanation += `\n\n**Failures:**\n${failures.slice(0, 5).map(f => `- ${f.test} in ${path.basename(f.file)}: ${f.message.substring(0, 100)}`).join('\n')}`;
+      if (failures.length > 5) {
+        explanation += `\n... and ${failures.length - 5} more failure(s).`;
+      }
+    }
+    
+    if (aiSummary) {
+      explanation += `\n\n**AI Analysis:**\n${aiSummary}`;
+    }
+    
     return {
-      success: summary.failed === 0,
+      success: testSuccess,
+      tool: 'runTests',
+      explanation,
       summary,
       failures: failures.slice(0, 20),
       aiSummary,
@@ -278,4 +305,6 @@ Format the output in **clear, structured markdown**.
     };
   }
 }
+
+
 

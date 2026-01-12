@@ -4,13 +4,16 @@ import {
   CallToolRequestSchema,
   ListToolsRequestSchema,
 } from '@modelcontextprotocol/sdk/types.js';
+
 import { analyzeCode } from './tools/analyzeCode.js';
 import { explainCode } from './tools/explainCode.js';
 import { findBug } from './tools/findBug.js';
 import { refactor } from './tools/refactor.js';
 import { runTests } from './tools/runTests.js';
 import { gitHistory } from './tools/gitHistory.js';
+
 import { logger } from './utils/logger.js';
+
 
 /**
  * Initialize MCP Server
@@ -28,7 +31,9 @@ export async function createMCPServer() {
     }
   );
 
-  // List available tools
+  /**
+   * List all MCP Tools
+   */
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: [
       {
@@ -36,99 +41,73 @@ export async function createMCPServer() {
         description: 'Analyze code complexity, linting issues, and code smells',
         inputSchema: {
           type: 'object',
-          properties: {
-            filePath: {
-              type: 'string',
-              description: 'Path to the file to analyze',
-            },
-          },
+          properties: { filePath: { type: 'string' } },
           required: ['filePath'],
         },
       },
       {
         name: 'explainCode',
-        description: 'Explain code in natural language using AI and RAG',
+        description: 'Explain code using AI and RAG',
         inputSchema: {
           type: 'object',
           properties: {
-            filePath: {
-              type: 'string',
-              description: 'Path to the file to explain',
-            },
-            query: {
-              type: 'string',
-              description: 'Optional specific question about the code',
-            },
+            filePath: { type: 'string' },
+            query: { type: 'string' },
           },
           required: ['filePath'],
         },
       },
       {
         name: 'findBug',
-        description: 'Find and explain bugs from error traceback',
+        description: 'Find bugs from error traceback',
         inputSchema: {
           type: 'object',
           properties: {
-            traceback: {
-              type: 'string',
-              description: 'Error traceback or stack trace',
-            },
+            traceback: { type: 'string' },
           },
           required: ['traceback'],
         },
       },
       {
         name: 'refactor',
-        description: 'Refactor code following style guide',
+        description: 'Refactor code based on style guide',
         inputSchema: {
           type: 'object',
           properties: {
-            filePath: {
-              type: 'string',
-              description: 'Path to the file to refactor',
-            },
-            styleGuide: {
-              type: 'string',
-              description: 'Optional style guide to follow',
-            },
+            filePath: { type: 'string' },
+            styleGuide: { type: 'string' },
           },
           required: ['filePath'],
         },
       },
       {
         name: 'runTests',
-        description: 'Run tests and summarize results',
+        description: 'Run test suite and summarize results',
         inputSchema: {
           type: 'object',
           properties: {
-            testPath: {
-              type: 'string',
-              description: 'Optional path to specific test file',
-            },
+            testPath: { type: 'string' },
           },
         },
       },
       {
         name: 'gitHistory',
-        description: 'Get Git history and summarize changes',
+        description: 'Retrieve Git commit history',
         inputSchema: {
           type: 'object',
           properties: {
-            query: {
-              type: 'string',
-              description: 'Optional search query for commits',
-            },
-            repoPath: {
-              type: 'string',
-              description: 'Optional repository path',
-            },
+            query: { type: 'string' },
+            repoPath: { type: 'string' },
           },
         },
       },
     ],
   }));
 
-  // Handle tool calls
+
+  /**
+   * TOOL EXECUTION HANDLER
+   */
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
     const { name, arguments: args } = request.params;
 
@@ -172,25 +151,28 @@ export async function createMCPServer() {
           },
         ],
       };
+
     } catch (error) {
-        logger.error(`Tool execution error (${name}):`, error);
-        return {
-          content: [
-            {
-              type: 'text',
-              text: JSON.stringify({
-                error: error.message,
+      logger.error(`Tool execution error (${name}):`, error);
+      return {
+        isError: true,
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify(
+              {
                 success: false,
-              }),
-            },
-          ],
-          isError: true,
-        };
-      }
+                error: error.message,
+                tool: name,
+              },
+              null,
+              2
+            ),
+          },
+        ],
+      };
     }
   });
 
   return server;
 }
-
-

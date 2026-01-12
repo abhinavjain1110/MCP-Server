@@ -38,7 +38,15 @@
 // };
 
 import dotenv from 'dotenv';
+import path from 'path';
+import { fileURLToPath } from 'url';
+
 dotenv.config();
+
+// Get project root (parent of backend directory)
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const projectRoot = path.resolve(__dirname, '../..');
 
 export const config = {
   port: process.env.PORT || 8000,
@@ -54,7 +62,7 @@ export const config = {
     },
     ollama: {
       baseUrl: process.env.OLLAMA_BASE_URL || 'http://localhost:11434',
-      model: process.env.OLLAMA_MODEL || 'llama3'
+      model: process.env.OLLAMA_MODEL || 'qwen2.5-coder:7b' // Better code understanding
     }
   },
 
@@ -68,14 +76,18 @@ export const config = {
   },
 
   // Repository Configuration
+  // Default to project root (parent of backend directory)
   repo: {
-    path: process.env.REPO_PATH || './data/sample_repo',
+    path: process.env.REPO_PATH || projectRoot,
     indexPaths: ['**/*.js', '**/*.jsx', '**/*.ts', '**/*.tsx', '**/*.md']
   },
 
-  // Database
+  // Database (MongoDB)
   db: {
-    path: process.env.DB_PATH || './data/devinsight.db'
+    mongoUri: process.env.MONGODB_URI || 'mongodb://localhost:27017/devinsight',
+    mongoDbName: process.env.MONGODB_DB || 'devinsight',
+    jwtSecret: process.env.JWT_SECRET || 'devinsight-secret'
   }
 };
+
 

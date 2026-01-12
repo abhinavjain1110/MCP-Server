@@ -94,7 +94,26 @@ Format in clear markdown.`;
       }
     }
     
+    // Generate human-readable explanation
+    let explanation = `Git history retrieved:
+
+**Repository:** ${repo.workdir()}
+**Current HEAD:** ${head.id().tostrS().substring(0, 7)}
+**Total commits found:** ${commits.length}
+${query ? `**Query:** "${query}"` : ''}`;
+
+    if (commits.length > 0) {
+      explanation += `\n\n**Recent commits:**\n${commits.slice(0, 10).map(c => `- ${c.hash}: ${c.message.substring(0, 80)} (${c.stats.insertions}+/${c.stats.deletions}-)`).join('\n')}`;
+    }
+    
+    if (summary) {
+      explanation += `\n\n**AI Summary:**\n${summary}`;
+    }
+    
     return {
+      success: true,
+      tool: 'gitHistory',
+      explanation,
       query: query || 'all',
       totalCommits: commits.length,
       commits,
@@ -107,15 +126,20 @@ Format in clear markdown.`;
   } catch (error) {
     logger.error('Error getting git history:', error);
     
-    // Return mock data if git is not available
+    // Return error response if git is not available
     return {
+      success: false,
+      tool: 'gitHistory',
+      explanation: `Git repository not found or error: ${error.message}. Make sure you are in a Git repository or provide a valid repo path.`,
       query: query || 'all',
       totalCommits: 0,
       commits: [],
-      error: `Git repository not found or error: ${error.message}`,
+      error: error.message,
       note: 'Make sure you are in a Git repository or provide a valid repo path'
     };
   }
 }
+
+
 
 

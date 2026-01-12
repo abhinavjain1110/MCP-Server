@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import MessageBubble from './MessageBubble';
 import Loader from './Loader';
 
-export default function ChatWindow({ onSendMessage, messages, isLoading }) {
+export default function ChatWindow({ onSendMessage, messages, isLoading, sessionTitle }) {
   const [input, setInput] = useState('');
   const messagesEndRef = useRef(null);
 
@@ -22,41 +22,46 @@ export default function ChatWindow({ onSendMessage, messages, isLoading }) {
     }
   };
 
+  const placeholder =
+    sessionTitle && sessionTitle !== 'New chat'
+      ? `Continue "${sessionTitle}"...`
+      : 'Ask about code, find bugs, or request refactoring...';
+
   return (
-    <div className="flex flex-col h-full bg-gradient-to-br from-gray-50 via-blue-50/30 to-purple-50/30">
-      <div className="flex-1 overflow-y-auto p-6 space-y-4 custom-scrollbar">
+    <div className="flex flex-col h-full bg-gradient-to-b from-[#0B1224] via-[#0F172A] to-[#0B1224]">
+      <div className="flex-1 overflow-y-auto p-6 lg:p-8 space-y-4 custom-scrollbar">
         {messages.length === 0 && (
-          <div className="text-center text-gray-600 mt-20 animate-in fade-in duration-700">
-            <div className="text-7xl mb-6 animate-bounce">💬</div>
-            <h2 className="text-3xl font-bold mb-3 bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent">
-              Welcome to DevInsight
+          <div className="text-center text-slate-300 mt-16 animate-in fade-in duration-700">
+            <div className="text-7xl mb-6 animate-bounce">🌙</div>
+            <h2 className="text-3xl font-bold mb-3 bg-gradient-to-r from-blue-300 to-purple-300 bg-clip-text text-transparent">
+              Welcome to DevInsight Noir
             </h2>
-            <p className="text-lg text-gray-500 mb-8">AI-Powered Code Analysis & Assistance</p>
+            <p className="text-lg text-slate-400 mb-8">AI-Powered Code Analysis & Assistance</p>
             <div className="mt-8 space-y-3 text-left max-w-lg mx-auto">
-              <div className="bg-white/80 backdrop-blur-sm p-4 rounded-xl shadow-lg hover:shadow-xl transition-shadow border border-gray-200/50">
+              <div className="bg-white/5 backdrop-blur-sm p-4 rounded-xl shadow-lg shadow-blue-900/30 border border-white/10">
                 <div className="flex items-center gap-3">
                   <span className="text-2xl">📊</span>
                   <div>
-                    <strong className="text-gray-800">Analyze Code</strong>
-                    <p className="text-sm text-gray-600 mt-1">"Analyze the code in backend/index.js"</p>
+                    <strong className="text-slate-100">Analyze Code</strong>
+                    <p className="text-sm text-slate-400 mt-1">"Analyze the code in backend/index.js"</p>
                   </div>
                 </div>
               </div>
-              <div className="bg-white/80 backdrop-blur-sm p-4 rounded-xl shadow-lg hover:shadow-xl transition-shadow border border-gray-200/50">
+              <div className="bg-white/5 backdrop-blur-sm p-4 rounded-xl shadow-lg shadow-blue-900/30 border border-white/10">
                 <div className="flex items-center gap-3">
                   <span className="text-2xl">💡</span>
                   <div>
-                    <strong className="text-gray-800">Explain Code</strong>
-                    <p className="text-sm text-gray-600 mt-1">"Explain how authentication works"</p>
+                    <strong className="text-slate-100">Explain Code</strong>
+                    <p className="text-sm text-slate-400 mt-1">"Explain how authentication works"</p>
                   </div>
                 </div>
               </div>
-              <div className="bg-white/80 backdrop-blur-sm p-4 rounded-xl shadow-lg hover:shadow-xl transition-shadow border border-gray-200/50">
+              <div className="bg-white/5 backdrop-blur-sm p-4 rounded-xl shadow-lg shadow-blue-900/30 border border-white/10">
                 <div className="flex items-center gap-3">
                   <span className="text-2xl">🐛</span>
                   <div>
-                    <strong className="text-gray-800">Find Bugs</strong>
-                    <p className="text-sm text-gray-600 mt-1">"Find the bug in this traceback: [paste error]"</p>
+                    <strong className="text-slate-100">Find Bugs</strong>
+                    <p className="text-sm text-slate-400 mt-1">"Find the bug in this traceback: [paste error]"</p>
                   </div>
                 </div>
               </div>
@@ -70,7 +75,7 @@ export default function ChatWindow({ onSendMessage, messages, isLoading }) {
         
         {isLoading && (
           <div className="flex justify-start animate-in fade-in slide-in-from-left-4 duration-500">
-            <div className="bg-white/90 backdrop-blur-sm rounded-2xl shadow-xl p-6 max-w-2xl border border-gray-200/50">
+            <div className="bg-white/5 backdrop-blur-sm rounded-2xl shadow-xl shadow-blue-900/30 p-6 max-w-2xl border border-white/10">
               <Loader />
             </div>
           </div>
@@ -79,15 +84,15 @@ export default function ChatWindow({ onSendMessage, messages, isLoading }) {
         <div ref={messagesEndRef} />
       </div>
 
-      <form onSubmit={handleSubmit} className="border-t border-gray-200/50 bg-white/80 backdrop-blur-md p-5 shadow-lg">
+      <form onSubmit={handleSubmit} className="border-t border-white/10 bg-[#0B1224]/90 backdrop-blur-xl p-5 shadow-[0_-10px_50px_-30px_rgba(0,0,0,0.8)]">
         <div className="flex gap-3 max-w-5xl mx-auto">
           <div className="flex-1 relative">
             <input
               type="text"
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder="Ask about code, find bugs, or request refactoring..."
-              className="w-full px-5 py-3.5 pr-12 border-2 border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all bg-white/90 shadow-sm hover:shadow-md disabled:opacity-50 disabled:cursor-not-allowed text-gray-800 placeholder-gray-400"
+              placeholder={placeholder}
+              className="w-full px-5 py-3.5 pr-12 border border-white/10 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/70 focus:border-transparent transition-all bg-white/5 shadow-inner shadow-blue-900/20 disabled:opacity-50 disabled:cursor-not-allowed text-white placeholder:text-slate-500"
               disabled={isLoading}
             />
             <div className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400">
@@ -99,7 +104,7 @@ export default function ChatWindow({ onSendMessage, messages, isLoading }) {
           <button
             type="submit"
             disabled={isLoading || !input.trim()}
-            className="px-8 py-3.5 bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-xl hover:from-blue-700 hover:to-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed transition-all shadow-lg hover:shadow-xl font-semibold flex items-center gap-2 min-w-[120px] justify-center"
+            className="px-8 py-3.5 bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-xl hover:from-blue-700 hover:to-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed transition-all shadow-[0_10px_40px_-20px_rgba(79,70,229,0.8)] font-semibold flex items-center gap-2 min-w-[120px] justify-center"
           >
             {isLoading ? (
               <>

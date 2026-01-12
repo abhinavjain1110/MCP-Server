@@ -53,7 +53,7 @@ export function parseTraceback(traceback) {
   }
   
   // Extract error message (usually first line)
-  const errorMessage = lines[0] || traceback.split('\n')[0];
+  const errorMessage = lines[0]?.trim() || traceback.split('\n')[0];
   
   return {
     error: errorMessage,
@@ -61,5 +61,6 @@ export function parseTraceback(traceback) {
     raw: traceback
   };
 }
+
 
 

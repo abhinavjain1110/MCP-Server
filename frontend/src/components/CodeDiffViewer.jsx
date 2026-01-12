@@ -18,7 +18,7 @@ export default function CodeDiffViewer({ diff }) {
   };
 
   return (
-    <div className="bg-gray-900 rounded-xl overflow-hidden shadow-2xl border border-gray-700">
+    <div className="bg-black-900 rounded-xl overflow-hidden shadow-2xl border border-gray-700">
       <div className="bg-gradient-to-r from-gray-800 to-gray-850 px-5 py-3 flex items-center justify-between border-b border-gray-700">
         <div className="flex items-center gap-3">
           <span className="text-lg">📝</span>

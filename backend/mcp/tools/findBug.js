@@ -1,7 +1,8 @@
 import { parseTraceback } from '../utils/parseTrace.js';
 import { retrieveRelevantCode } from '../rag/retriever.js';
 import { callAI } from '../utils/ai.js';
-import fs from 'fs/promises';
+import { resolveProjectPath, readFileContent } from '../utils/fileUtils.js';
+import { enforceGrounding } from '../utils/grounding.js';
 import { logger } from '../utils/logger.js';
 
 /**
@@ -11,12 +12,18 @@ export async function findBug(traceback) {
   try {
     // Parse traceback
     const parsed = parseTraceback(traceback);
-    
-    if (parsed.stack.length === 0) {
+    const hasStack = parsed.stack.length > 0;
+    const recognizedError =
+      /TypeError|ReferenceError|SyntaxError|RangeError|Error/i.test(parsed.error) ||
+      parsed.stack.some((frame) => frame.file && frame.line);
+
+    if (!hasStack || !recognizedError) {
       return {
         error: parsed.error,
-        analysis: 'Could not parse stack trace. Please provide a valid error traceback.',
-        suggestions: []
+        stack: [],
+        structured: false,
+        message:
+          'DevInsight did not detect a valid error or traceback. Please paste the exact stack trace for accurate debugging.'
       };
     }
     
@@ -32,11 +39,18 @@ export async function findBug(traceback) {
     
     // Read the error file if it exists
     let errorFileContent = null;
-    if (errorFile && await fs.access(errorFile).then(() => true).catch(() => false)) {
+    if (errorFile) {
       try {
-        errorFileContent = await fs.readFile(errorFile, 'utf-8');
+        logger.info(`[findBug] Attempting to resolve error file: ${errorFile}`);
+        const pathResult = await resolveProjectPath(errorFile);
+        if (pathResult.success) {
+          logger.info(`[findBug] Resolved error file: ${pathResult.path}`);
+          errorFileContent = await readFileContent(pathResult.path);
+        } else {
+          logger.warn(`[findBug] Could not resolve error file ${errorFile}: ${pathResult.message}`);
+        }
       } catch (error) {
-        logger.warn(`Could not read error file ${errorFile}:`, error);
+        logger.warn(`[findBug] Could not read error file ${errorFile}:`, error.message);
       }
     }
     
@@ -56,33 +70,73 @@ export async function findBug(traceback) {
       ).join('\n\n---\n\n'));
     }
     
-    const prompt = `You are a debugging assistant. Analyze this error and provide a root cause analysis and fix suggestions.
+    const systemPrompt = `STRICT GROUNDING MODE:
+You are a professional debugging engineer.
+You may ONLY use the provided stack trace and code context to answer.
+If you don't have enough context, reply exactly:
+"I do not have enough context to answer accurately."
 
-Error message: ${parsed.error}
+CRITICAL RULES:
+- Never hallucinate
+- Never guess
+- Never invent error causes or solutions not supported by the evidence
+- Never mention SQL, images, Mongo, hardware, or other technologies unless explicitly present in the code
+- If the error location cannot be determined from the traceback, state this clearly
+- Always reference specific file paths and line numbers from the stack trace`;
 
-Stack trace:
+    const userPrompt = `## Error Analysis Request
+
+**Error Message:**
+\`\`\`
+${parsed.error}
+\`\`\`
+
+**Stack Trace:**
 \`\`\`
 ${parsed.stack.map(s => s.raw || `${s.file}:${s.line}`).join('\n')}
 \`\`\`
 
-${contextParts.length > 0 ? `Context:\n${contextParts.join('\n\n---\n\n')}\n\n` : ''}
+${contextParts.length > 0 ? `## Code Context:\n${contextParts.join('\n\n---\n\n')}\n\n` : ''}## Instructions:
+Provide a structured analysis:
 
-Provide:
-1. Root cause analysis - what is likely causing this error?
-2. Specific fix suggestions with code examples
-3. Prevention strategies
-4. Related code that might need attention
+1. **Error Type & Location**: Identify the error type and the exact file:line from the stack trace
+2. **Root Cause**: What is causing this error based on the code context provided
+3. **Fix Suggestions**: Specific, actionable fixes with code examples (only if code context is available)
+4. **Prevention**: How to avoid similar errors in the future
 
-Format your response in clear markdown with sections.`;
+**Rules:**
+- Base analysis ONLY on the stack trace and provided code context
+- If insufficient context, state "Cannot determine root cause without more code context"
+- Reference specific files and line numbers from the stack trace
+- Do not suggest fixes that require code not shown in context
+- Format in clear markdown with code blocks where appropriate`;
 
-    const analysis = await callAI(prompt);
+    const analysis = await callAI(userPrompt, {
+      systemPrompt,
+      temperature: 0.2,
+      maxTokens: 2000
+    });
+    
+    // Validate grounding
+    if (!enforceGrounding(analysis)) {
+      logger.error('Hallucinated response detected in findBug, rejecting');
+      throw new Error('Model attempted an ungrounded or hallucinated response. Please try again.');
+    }
     
     return {
+      success: true,
+      tool: 'findBug',
+      explanation: analysis, // Full AI-generated bug analysis
       error: parsed.error,
       stack: parsed.stack,
       rootCause: analysis,
       suggestions: extractSuggestions(analysis),
-      relevantFiles: relevantSnippets.map(s => s.file)
+      relevantFiles: relevantSnippets.map(s => s.file),
+      structured: true,
+      errorType: parsed.error?.split(':')?.[0] || null,
+      filePath: primaryError.file || null,
+      lineNumber: primaryError.line || null,
+      contextLines: contextParts.length > 0 ? contextParts.join('\n\n---\n\n') : null
     };
   } catch (error) {
     logger.error('Error finding bug:', error);
@@ -117,5 +171,6 @@ function extractSuggestions(analysis) {
   
   return suggestions.slice(0, 5);
 }
+
 
 

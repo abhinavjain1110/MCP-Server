@@ -204,7 +204,7 @@ export default function MessageBubble({ message }) {
                 <span className="text-2xl">{toolIcons.explainCode}</span>
                 Code Explanation
               </h3>
-              {renderMarkdown(data.explanation || data.analysis || message.content)}
+              {renderMarkdown(message.content || data.explanation || data.analysis)}
             </div>
           </div>
         );
@@ -225,7 +225,7 @@ export default function MessageBubble({ message }) {
               </div>
             )}
             
-            {renderMarkdown(data.rootCause || data.analysis || message.content)}
+            {renderMarkdown(message.content || data.rootCause || data.analysis || data.explanation)}
             
             {data.suggestions && data.suggestions.length > 0 && (
               <div className="bg-gradient-to-br from-green-50 to-emerald-50 border border-green-200 p-5 rounded-xl shadow-md">
@@ -340,12 +340,12 @@ export default function MessageBubble({ message }) {
                   AI Summary
                 </h4>
                 <div className="text-sm">
-                  {renderMarkdown(typeof data.aiSummary === 'string' ? data.aiSummary : (data.aiSummary.text || data.aiSummary.content || JSON.stringify(data.aiSummary)))}
+                  {renderMarkdown(message.content || (typeof data.aiSummary === 'string' ? data.aiSummary : (data.aiSummary?.text || data.aiSummary?.content || JSON.stringify(data.aiSummary))))}
                 </div>
               </div>
             )}
             
-            {!data.summary && !data.failures && !data.aiSummary && renderMarkdown(message.content)}
+            {(!data.summary && !data.failures && !data.aiSummary) && renderMarkdown(message.content)}
           </div>
         );
 
@@ -384,7 +384,7 @@ export default function MessageBubble({ message }) {
             
             {data.summary && (
               <div className="bg-gradient-to-br from-gray-50 to-slate-50 border border-gray-200 p-5 rounded-xl shadow-md">
-                {renderMarkdown(data.summary)}
+                {renderMarkdown(message.content || data.summary || data.explanation)}
               </div>
             )}
           </div>
@@ -414,20 +414,20 @@ export default function MessageBubble({ message }) {
         className={`max-w-3xl w-full rounded-2xl shadow-xl p-6 transition-all duration-300 hover:shadow-2xl ${
           isUser
             ? 'bg-gradient-to-br from-blue-600 to-indigo-600 text-white'
-            : `bg-white text-gray-800 ${toolColor ? `border-2 ${toolColor.border}` : 'border border-gray-200'}`
+            : `bg-white/5 backdrop-blur-lg text-gray-100 ${toolColor ? `border-2 ${toolColor.border}` : 'border border-white/10'}`
         }`}
       >
-        <div className="flex items-center justify-between mb-4 pb-3 border-b border-gray-200/30">
+        <div className="flex items-center justify-between mb-4 pb-3 border-b border-white/10">
           <div className="flex items-center gap-3">
             {!isUser && message.tool && (
               <span className="text-2xl">{toolIcons[message.tool] || '💬'}</span>
             )}
-            <span className={`text-sm font-bold ${isUser ? 'text-white' : 'text-gray-700'}`}>
+            <span className={`text-sm font-bold ${isUser ? 'text-white' : 'text-gray-100'}`}>
               {isUser ? 'You' : 'DevInsight'}
             </span>
           </div>
           {!isUser && message.tool && (
-            <span className={`text-xs font-semibold px-3 py-1.5 rounded-full ${toolColor ? toolColor.badge : 'bg-gray-100 text-gray-700'}`}>
+            <span className={`text-xs font-semibold px-3 py-1.5 rounded-full ${toolColor ? toolColor.badge : 'bg-white/10 text-gray-100'}`}>
               {message.tool}
             </span>
           )}

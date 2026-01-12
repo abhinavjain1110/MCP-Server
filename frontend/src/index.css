@@ -10,7 +10,10 @@
       sans-serif;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
-    background: linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%);
+    background: radial-gradient(circle at 20% 20%, rgba(59, 130, 246, 0.14), transparent 35%),
+      radial-gradient(circle at 80% 0%, rgba(147, 51, 234, 0.14), transparent 30%),
+      linear-gradient(135deg, #0b1224 0%, #0f172a 50%, #0b1224 100%);
+    color: #e2e8f0;
   }
 
   code {

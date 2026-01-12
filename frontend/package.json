@@ -10,6 +10,7 @@
   "dependencies": {
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
+    "react-router-dom": "^6.23.1",
     "axios": "^1.6.7",
     "react-markdown": "^9.0.1",
     "react-syntax-highlighter": "^15.5.0"
@@ -24,5 +25,6 @@
     "vite": "^5.0.11"
   }
 }
+
 
 

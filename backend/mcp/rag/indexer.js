@@ -213,53 +213,123 @@ async function hashFile(filePath) {
 }
 
 /**
- * Chunk text into smaller pieces for indexing
+ * Check if line contains incomplete JSX/HTML tags
  */
-function chunkText(text, maxChunkSize = 500) {
+function hasIncompleteTags(text) {
+  const openTags = (text.match(/<[^/>]+>/g) || []).length;
+  const closeTags = (text.match(/<\/[^>]+>/g) || []).length;
+  const selfClosing = (text.match(/<[^>]+\/>/g) || []).length;
+  return openTags > (closeTags + selfClosing);
+}
+
+/**
+ * Chunk text into smaller pieces for indexing with overlap
+ * Avoids breaking in middle of JSX tags or tokens
+ */
+function chunkText(text, maxChunkSize = 750, overlapSize = 150) {
+  // Ensure chunk size is between 500-1000 characters
+  const MIN_CHUNK_SIZE = 500;
+  const MAX_CHUNK_SIZE = 1000;
+  const actualChunkSize = Math.max(MIN_CHUNK_SIZE, Math.min(maxChunkSize, MAX_CHUNK_SIZE));
   const chunks = [];
   const lines = text.split('\n');
   let currentChunk = [];
   let currentSize = 0;
+  let startLine = 1;
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     const lineSize = line.length;
+    const testChunk = [...currentChunk, line];
+    const testText = testChunk.join('\n');
 
-    if (currentSize + lineSize > maxChunkSize && currentChunk.length > 0) {
+    // Check if adding this line would exceed chunk size
+    if (testText.length > actualChunkSize && currentChunk.length > 0) {
+      // Check if current line would break JSX tags
+      if (hasIncompleteTags(testText) && i < lines.length - 1) {
+        // Try to find a safe break point (complete tag or statement)
+        let safeBreak = i;
+        for (let j = i; j < Math.min(i + 5, lines.length); j++) {
+          const candidate = [...currentChunk, ...lines.slice(i, j + 1)].join('\n');
+          if (!hasIncompleteTags(candidate) || candidate.match(/[;}]$/)) {
+            safeBreak = j;
+            break;
+          }
+        }
+        // Add lines up to safe break
+        for (let j = i; j <= safeBreak && j < lines.length; j++) {
+          currentChunk.push(lines[j]);
+        }
+        i = safeBreak;
+      }
+      
+      // Save current chunk
+      const chunkText = currentChunk.join('\n');
       chunks.push({
-        text: currentChunk.join('\n'),
-        startLine: i - currentChunk.length + 1,
-        endLine: i
+        text: chunkText,
+        startLine,
+        endLine: startLine + currentChunk.length - 1
       });
-      currentChunk = [line];
-      currentSize = lineSize;
+      
+      // Create overlap: keep last N characters for context
+      const overlapText = chunkText.slice(-overlapSize);
+      const overlapLines = overlapText.split('\n').filter(l => l.trim().length > 0);
+      
+      // Start new chunk with overlap
+      currentChunk = overlapLines.length > 0 ? [...overlapLines] : [];
+      currentSize = currentChunk.join('\n').length;
+      startLine = startLine + (currentChunk.length > 0 ? currentChunk.length - overlapLines.length : currentChunk.length);
+      
+      // Add current line if not already in overlap
+      if (i < lines.length) {
+        currentChunk.push(lines[i]);
+        currentSize += lines[i].length;
+      }
     } else {
       currentChunk.push(line);
       currentSize += lineSize;
     }
   }
 
+  // Add final chunk
   if (currentChunk.length > 0) {
     chunks.push({
       text: currentChunk.join('\n'),
-      startLine: lines.length - currentChunk.length + 1,
-      endLine: lines.length
+      startLine,
+      endLine: startLine + currentChunk.length - 1
     });
   }
 
-  return chunks;
+  // Filter empty chunks
+  return chunks.filter(chunk => chunk.text.trim().length > 0);
 }
 
 /**
  * Index a single file
  */
-async function indexFile(filePath, hash) {
+async function indexFile(filePath, hash, repoPath) {
   try {
     const content = await fs.readFile(filePath, 'utf-8');
+    
+    // Skip empty files
+    if (!content || content.trim().length === 0) {
+      logger.warn(`Skipping empty file: ${filePath}`);
+      return 0;
+    }
+    
     const chunks = chunkText(content);
+    
+    // Skip files with no valid chunks
+    if (chunks.length === 0) {
+      logger.warn(`No valid chunks from file: ${filePath}`);
+      return 0;
+    }
+    
     const db = await initDB();
+    const absolutePath = path.resolve(filePath);
+    const relativePath = path.relative(repoPath, absolutePath);
 
-    await db.run('DELETE FROM embeddings WHERE file_path = ?', filePath);
+    await db.run('DELETE FROM embeddings WHERE file_path = ?', absolutePath);
 
     const insertStmt = await db.prepare(`
       INSERT INTO embeddings (file_path, content, start_line, end_line, embedding, metadata, hash)
@@ -267,18 +337,27 @@ async function indexFile(filePath, hash) {
     `);
 
     for (const chunk of chunks) {
-      const embedding = await embedText(chunk.text);
-      const embeddingBlob = Buffer.from(JSON.stringify(embedding));
+      try {
+        const embedding = await embedText(chunk.text);
+        const embeddingBlob = Buffer.from(JSON.stringify(embedding));
 
-      await insertStmt.run(
-        filePath,
-        chunk.text,
-        chunk.startLine,
-        chunk.endLine,
-        embeddingBlob,
-        JSON.stringify({ type: path.extname(filePath) }),
-        hash
-      );
+        await insertStmt.run(
+          absolutePath,
+          chunk.text,
+          chunk.startLine,
+          chunk.endLine,
+          embeddingBlob,
+          JSON.stringify({ 
+            type: path.extname(filePath),
+            relativePath: relativePath,
+            absolutePath: absolutePath
+          }),
+          hash
+        );
+      } catch (embedError) {
+        logger.warn(`Failed to embed chunk from ${filePath}:`, embedError.message);
+        // Continue with other chunks
+      }
     }
 
     await insertStmt.finalize();
@@ -326,7 +405,7 @@ export async function indexRepository(repoPath = config.repo.path) {
     }
 
     logger.info(`⚙️ Indexing file (${i + 1}/${files.length}): ${path.basename(file)}`);
-    totalChunks += await indexFile(file, fileHash);
+    totalChunks += await indexFile(file, fileHash, repoPath);
   }
 
   logger.info(`Indexing complete: ${totalChunks} new chunks indexed, ${skipped} files skipped`);
@@ -374,4 +453,6 @@ if (currentFile === executedFile || currentFile.endsWith('indexer.js')) {
     }
   })();
 }
+
+
 

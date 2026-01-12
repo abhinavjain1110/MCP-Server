@@ -12,3 +12,5 @@ This is a sample repository for testing DevInsight's code analysis capabilities.
 This repository can be indexed by DevInsight's RAG engine to provide context-aware code analysis.
 
 
+
+

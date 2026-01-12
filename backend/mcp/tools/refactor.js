@@ -1,6 +1,7 @@
-import fs from 'fs/promises';
+import path from 'path';
 import { ESLint } from 'eslint';
 import prettier from 'prettier';
+import { resolveProjectPath, readFileContent } from '../utils/fileUtils.js';
 import { formatDiff, generateDiffHeader } from '../utils/diffFormatter.js';
 import { callAI } from '../utils/ai.js';
 import { logger } from '../utils/logger.js';
@@ -10,7 +11,25 @@ import { logger } from '../utils/logger.js';
  */
 export async function refactor(filePath, styleGuide = null) {
   try {
-    const originalCode = await fs.readFile(filePath, 'utf-8');
+    logger.info(`[refactor] Processing request for: ${filePath}`);
+    
+    // Resolve project path with intelligent search
+    const pathResult = await resolveProjectPath(filePath);
+    
+    if (!pathResult.success) {
+      logger.error(`[refactor] File not found: ${filePath}`);
+      throw new Error(`File not found: ${filePath}. Searched: ${pathResult.searchedPaths?.join(', ') || 'none'}`);
+    }
+    
+    const resolvedPath = pathResult.path;
+    logger.info(`[refactor] Resolved path: ${resolvedPath}`);
+    
+    if (pathResult.warning) {
+      logger.warn(`[refactor] ${pathResult.warning}`);
+    }
+    
+    // Read file content using utility
+    const originalCode = await readFileContent(resolvedPath);
     
     // Apply Prettier formatting
     let formattedCode = originalCode;
@@ -89,21 +108,41 @@ Return only the refactored code in a code block.`;
     
     // Generate diff
     const diff = formatDiff(originalCode, refactoredCode);
-    const diffHeader = generateDiffHeader(filePath);
+    const diffHeader = generateDiffHeader(resolvedPath);
     const fullDiff = diffHeader + diff;
     
     // Generate rationale
     const rationale = await generateRationale(originalCode, refactoredCode, styleGuide);
     
+    const changes = {
+      linesAdded: refactoredCode.split('\n').length - originalCode.split('\n').length,
+      linesRemoved: originalCode.split('\n').length - refactoredCode.split('\n').length
+    };
+    
+    // Generate human-readable explanation
+    const explanation = `Refactoring completed for ${path.basename(resolvedPath)}:
+
+${rationale}
+
+**Changes:**
+- Lines added: ${changes.linesAdded}
+- Lines removed: ${changes.linesRemoved}
+- Net change: ${changes.linesAdded - changes.linesRemoved} lines
+
+**Diff:**
+\`\`\`diff
+${fullDiff}
+\`\`\``;
+    
     return {
-      file: filePath,
+      success: true,
+      tool: 'refactor',
+      explanation,
+      file: resolvedPath,
       original: originalCode,
       refactored: refactoredCode,
       diff: fullDiff,
-      changes: {
-        linesAdded: refactoredCode.split('\n').length - originalCode.split('\n').length,
-        linesRemoved: originalCode.split('\n').length - refactoredCode.split('\n').length
-      },
+      changes,
       rationale
     };
   } catch (error) {
@@ -138,5 +177,7 @@ Provide a brief explanation of the key improvements made.`;
     return 'Code has been refactored for better readability and maintainability.';
   }
 }
+
+
 
 

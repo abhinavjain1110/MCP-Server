@@ -1,145 +1,241 @@
-import Fastify from 'fastify';
-import cors from '@fastify/cors';
+import express from 'express';
+import cors from 'cors';
 import { config } from './mcp/config.js';
 import { logger } from './mcp/utils/logger.js';
-import { analyzeCode } from './mcp/tools/analyzeCode.js';
-import { explainCode } from './mcp/tools/explainCode.js';
-import { findBug } from './mcp/tools/findBug.js';
-import { refactor } from './mcp/tools/refactor.js';
-import { runTests } from './mcp/tools/runTests.js';
-import { gitHistory } from './mcp/tools/gitHistory.js';
 import { indexRepository } from './mcp/rag/indexer.js';
 import { getIndexStats } from './mcp/rag/indexer.js';
+import { connectDB } from './mcp/db.js';
+import { User } from './mcp/models/User.js';
+import { ChatSession } from './mcp/models/ChatSession.js';
+import mcpRoutes from './routes/mcpRoutes.js';
+import bcrypt from 'bcryptjs';
+import jwt from 'jsonwebtoken';
 
-const app = Fastify({ logger: false });
+const app = express();
 
-// Register CORS
-await app.register(cors, {
+// Middleware
+app.use(cors({
   origin: config.frontendUrl,
   credentials: true
+}));
+app.use(express.json());
+app.use(express.urlencoded({ extended: true }));
+
+// Initialize database connection
+let dbConnected = false;
+connectDB().then(() => {
+  dbConnected = true;
+  logger.info('✅ MongoDB connected');
+}).catch((err) => {
+  logger.error('❌ MongoDB connection failed:', err);
 });
+
+// Auth middleware
+const authenticate = async (req, res, next) => {
+  try {
+    const header = req.headers.authorization;
+    if (!header) {
+      return res.status(401).json({ success: false, error: 'Missing token' });
+    }
+    const token = header.replace('Bearer ', '');
+    const payload = jwt.verify(token, config.db.jwtSecret);
+    req.user = payload;
+    next();
+  } catch (error) {
+    return res.status(401).json({ success: false, error: 'Invalid token' });
+  }
+};
 
 // Health check
-app.get('/health', async (request, reply) => {
-  return { status: 'ok', timestamp: new Date().toISOString() };
+app.get('/health', (req, res) => {
+  res.json({ status: 'ok', timestamp: new Date().toISOString() });
 });
 
-// MCP Tool Routes
-app.post('/api/mcp/analyze', async (request, reply) => {
+// Auth routes
+app.post('/api/auth/signup', async (req, res) => {
   try {
-    const { filePath } = request.body;
-    if (!filePath) {
-      return reply.code(400).send({ success: false, error: 'filePath is required' });
+    const { name, email, password } = req.body || {};
+    if (!name || !email || !password) {
+      return res.status(400).json({ success: false, error: 'name, email and password are required' });
     }
-    
-    const result = await analyzeCode(filePath);
-    return { success: true, tool: 'analyzeCode', data: result };
-  } catch (error) {
-    logger.error('Analyze error:', error);
-    return reply.code(500).send({ success: false, error: error.message });
-  }
-});
 
-app.post('/api/mcp/explain', async (request, reply) => {
-  try {
-    const { filePath, query } = request.body;
-    if (!filePath) {
-      return reply.code(400).send({ success: false, error: 'filePath is required' });
+    const existing = await User.findOne({ email });
+    if (existing) {
+      return res.status(409).json({ success: false, error: 'Email already registered' });
     }
-    
-    const result = await explainCode(filePath, query);
-    return { success: true, tool: 'explainCode', data: result };
+
+    const passwordHash = await bcrypt.hash(password, 10);
+    const user = await User.create({ name, email, passwordHash });
+    const token = jwt.sign({ id: user._id, email: user.email, name: user.name }, config.db.jwtSecret, {
+      expiresIn: '7d'
+    });
+    return res.status(200).json({ success: true, data: { token, user: { id: user._id, name: user.name, email: user.email } } });
   } catch (error) {
-    logger.error('Explain error:', error);
-    return reply.code(500).send({ success: false, error: error.message });
+    logger.error('Signup error:', error);
+    return res.status(500).json({ success: false, error: 'Failed to signup' });
   }
 });
 
-app.post('/api/mcp/find-bug', async (request, reply) => {
+app.post('/api/auth/login', async (req, res) => {
   try {
-    const { traceback } = request.body;
-    if (!traceback) {
-      return reply.code(400).send({ success: false, error: 'traceback is required' });
+    const { email, password } = req.body || {};
+    if (!email || !password) {
+      return res.status(400).json({ success: false, error: 'email and password are required' });
     }
-    
-    const result = await findBug(traceback);
-    return { success: true, tool: 'findBug', data: result };
-  } catch (error) {
-    logger.error('Find bug error:', error);
-    return reply.code(500).send({ success: false, error: error.message });
-  }
-});
 
-app.post('/api/mcp/refactor', async (request, reply) => {
-  try {
-    const { filePath, styleGuide } = request.body;
-    if (!filePath) {
-      return reply.code(400).send({ success: false, error: 'filePath is required' });
+    const user = await User.findOne({ email });
+    if (!user) {
+      return res.status(401).json({ success: false, error: 'Invalid credentials' });
     }
-    
-    const result = await refactor(filePath, styleGuide);
-    return { success: true, tool: 'refactor', data: result };
+
+    const valid = await bcrypt.compare(password, user.passwordHash);
+    if (!valid) {
+      return res.status(401).json({ success: false, error: 'Invalid credentials' });
+    }
+
+    const token = jwt.sign({ id: user._id, email: user.email, name: user.name }, config.db.jwtSecret, {
+      expiresIn: '7d'
+    });
+    return res.status(200).json({ success: true, data: { token, user: { id: user._id, name: user.name, email: user.email } } });
   } catch (error) {
-    logger.error('Refactor error:', error);
-    return reply.code(500).send({ success: false, error: error.message });
+    logger.error('Login error:', error);
+    return res.status(500).json({ success: false, error: 'Failed to login' });
   }
 });
 
-app.post('/api/mcp/run-tests', async (request, reply) => {
+// Chat session routes
+app.post('/api/chat/sessions', authenticate, async (req, res) => {
   try {
-    const { testPath, cwd } = request.body;
-    const result = await runTests(testPath, { cwd });
-    return { success: true, tool: 'runTests', data: result };
+    const { title } = req.body || {};
+    const session = await ChatSession.create({
+      user: req.user.id,
+      title: title || 'New chat',
+      messages: []
+    });
+    return res.status(200).json({ 
+      success: true, 
+      data: { 
+        id: session._id.toString(), 
+        _id: session._id.toString(),
+        title: session.title, 
+        createdAt: session.createdAt 
+      } 
+    });
   } catch (error) {
-    logger.error('Run tests error:', error);
-    return reply.code(500).send({ success: false, error: error.message });
+    logger.error('Create session error:', error);
+    return res.status(500).json({ success: false, error: 'Failed to create chat session' });
   }
 });
 
-app.get('/api/mcp/git-history', async (request, reply) => {
+app.get('/api/chat/sessions', authenticate, async (req, res) => {
   try {
-    const { query, repoPath } = request.query;
-    const result = await gitHistory(query, repoPath);
-    return { success: true, tool: 'gitHistory', data: result };
+    const sessions = await ChatSession.find({ user: req.user.id })
+      .sort({ updatedAt: -1 })
+      .select('_id title createdAt updatedAt')
+      .lean();
+    // Convert MongoDB _id to id for consistency
+    const formattedSessions = sessions.map(s => ({
+      id: s._id.toString(),
+      _id: s._id.toString(),
+      title: s.title,
+      createdAt: s.createdAt,
+      updatedAt: s.updatedAt
+    }));
+    return res.status(200).json({ success: true, data: formattedSessions });
   } catch (error) {
-    logger.error('Git history error:', error);
-    return reply.code(500).send({ success: false, error: error.message });
+    logger.error('List sessions error:', error);
+    return res.status(500).json({ success: false, error: 'Failed to fetch chat sessions' });
   }
 });
+
+app.get('/api/chat/sessions/:id', authenticate, async (req, res) => {
+  try {
+    const session = await ChatSession.findOne({ _id: req.params.id, user: req.user.id });
+    if (!session) {
+      return res.status(404).json({ success: false, error: 'Session not found' });
+    }
+    // Convert to plain object and add id field
+    const sessionData = session.toObject ? session.toObject() : session;
+    sessionData.id = sessionData._id.toString();
+    return res.status(200).json({ success: true, data: sessionData });
+  } catch (error) {
+    logger.error('Get session error:', error);
+    return res.status(500).json({ success: false, error: 'Failed to fetch session' });
+  }
+});
+
+app.post('/api/chat/sessions/:id/messages', authenticate, async (req, res) => {
+  try {
+    const { role, content, tool, data, timestamp } = req.body || {};
+    if (!role || !content) {
+      return res.status(400).json({ success: false, error: 'role and content are required' });
+    }
+
+    const session = await ChatSession.findOne({ _id: req.params.id, user: req.user.id });
+    if (!session) {
+      return res.status(404).json({ success: false, error: 'Session not found' });
+    }
+
+    const message = {
+      role,
+      content,
+      tool,
+      data,
+      timestamp: timestamp ? new Date(timestamp) : new Date()
+    };
+
+    session.messages.push(message);
+    if (role === 'user' && content) {
+      session.title = session.title === 'New chat' ? content.slice(0, 60) : session.title;
+    }
+    await session.save();
+
+    // Convert to plain object and add id field
+    const sessionData = session.toObject ? session.toObject() : session;
+    sessionData.id = sessionData._id.toString();
+    return res.status(200).json({ success: true, data: sessionData });
+  } catch (error) {
+    logger.error('Add message error:', error);
+    return res.status(500).json({ success: false, error: 'Failed to append message' });
+  }
+});
+
+// Register MCP routes
+app.use('/api/mcp', mcpRoutes);
 
 // RAG Indexing Routes
-app.post('/api/rag/index', async (request, reply) => {
+app.post('/api/rag/index', async (req, res) => {
   try {
-    const { repoPath } = request.body;
+    const { repoPath } = req.body;
     const result = await indexRepository(repoPath);
-    return { success: true, data: result };
+    return res.status(200).json({ success: true, data: result });
   } catch (error) {
     logger.error('Index error:', error);
-    return reply.code(500).send({ success: false, error: error.message });
+    return res.status(500).json({ success: false, error: error.message });
   }
 });
 
-app.get('/api/rag/stats', async (request, reply) => {
+app.get('/api/rag/stats', async (req, res) => {
   try {
-    const stats = getIndexStats();
-    return { success: true, data: stats };
+    const stats = await getIndexStats();
+    return res.status(200).json({ success: true, data: stats });
   } catch (error) {
     logger.error('Stats error:', error);
-    return reply.code(500).send({ success: false, error: error.message });
+    return res.status(500).json({ success: false, error: error.message });
   }
 });
 
 // Start server
-const start = async () => {
-  try {
-    await app.listen({ port: config.port, host: '0.0.0.0' });
-    logger.info(`🚀 DevInsight backend server running on http://localhost:${config.port}`);
-  } catch (err) {
-    logger.error('Error starting server:', err);
-    process.exit(1);
-  }
-};
+app.listen(config.port, '0.0.0.0', () => {
+  logger.info(`🚀 DevInsight backend server running on http://localhost:${config.port}`);
+  logger.info(`📡 MCP routes available at:`);
+  logger.info(`   POST /api/mcp/explain`);
+  logger.info(`   POST /api/mcp/analyze`);
+  logger.info(`   POST /api/mcp/find-bug`);
+  logger.info(`   POST /api/mcp/refactor`);
+  logger.info(`   POST /api/mcp/run-tests`);
+  logger.info(`   GET  /api/mcp/git-history`);
+});
 
-start();
 
 

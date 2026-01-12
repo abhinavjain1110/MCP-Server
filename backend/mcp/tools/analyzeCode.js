@@ -1,7 +1,7 @@
+import path from 'path';
 import { ESLint } from 'eslint';
 import escomplex from 'escomplex';
-import fs from 'fs/promises';
-import path from 'path';
+import { resolveProjectPath, readFileContent } from '../utils/fileUtils.js';
 import { logger } from '../utils/logger.js';
 
 /**
@@ -9,8 +9,25 @@ import { logger } from '../utils/logger.js';
  */
 export async function analyzeCode(filePath) {
   try {
-    // Read file
-    const code = await fs.readFile(filePath, 'utf-8');
+    logger.info(`[analyzeCode] Processing request for: ${filePath}`);
+    
+    // Resolve project path with intelligent search
+    const pathResult = await resolveProjectPath(filePath);
+    
+    if (!pathResult.success) {
+      logger.error(`[analyzeCode] File not found: ${filePath}`);
+      throw new Error(`File not found: ${filePath}. Searched: ${pathResult.searchedPaths?.join(', ') || 'none'}`);
+    }
+    
+    const resolvedPath = pathResult.path;
+    logger.info(`[analyzeCode] Resolved path: ${resolvedPath}`);
+    
+    if (pathResult.warning) {
+      logger.warn(`[analyzeCode] ${pathResult.warning}`);
+    }
+    
+    // Read file content using utility
+    const code = await readFileContent(resolvedPath);
     
     // ESLint analysis
     const eslint = new ESLint({
@@ -61,27 +78,54 @@ export async function analyzeCode(filePath) {
     const warnings = lintResults[0]?.messages?.filter(m => m.severity === 1) || [];
     const errors = lintResults[0]?.messages?.filter(m => m.severity === 2) || [];
     
+    const metrics = {
+      totalLines,
+      totalFunctions,
+      avgCyclomatic: Math.round(avgCyclomatic * 100) / 100,
+      maxCyclomatic,
+      maintainabilityIndex: calculateMaintainabilityIndex(avgCyclomatic, totalLines, totalFunctions)
+    };
+    
+    const linting = {
+      warnings: warnings.length,
+      errors: errors.length,
+      issues: [...warnings, ...errors].map(issue => ({
+        line: issue.line,
+        column: issue.column,
+        message: issue.message,
+        rule: issue.ruleId,
+        severity: issue.severity === 1 ? 'warning' : 'error'
+      }))
+    };
+    
+    const smells = detectCodeSmells(code, functions, avgCyclomatic);
+    
+    // Generate human-readable explanation
+    const explanation = `Code analysis completed for ${path.basename(resolvedPath)}:
+
+**Metrics:**
+- Total lines: ${metrics.totalLines}
+- Total functions: ${metrics.totalFunctions}
+- Average cyclomatic complexity: ${metrics.avgCyclomatic}
+- Maximum complexity: ${metrics.maxCyclomatic}
+- Maintainability index: ${metrics.maintainabilityIndex}/100
+
+**Linting:**
+- Warnings: ${linting.warnings}
+- Errors: ${linting.errors}
+${linting.issues.length > 0 ? `\n**Issues found:**\n${linting.issues.slice(0, 10).map(i => `- Line ${i.line}: ${i.message} (${i.severity})`).join('\n')}` : ''}
+
+**Code Smells:**
+${smells.length > 0 ? smells.map(s => `- ${s.message}`).join('\n') : 'No significant code smells detected.'}`;
+    
     return {
-      file: filePath,
-      metrics: {
-        totalLines,
-        totalFunctions,
-        avgCyclomatic: Math.round(avgCyclomatic * 100) / 100,
-        maxCyclomatic,
-        maintainabilityIndex: calculateMaintainabilityIndex(avgCyclomatic, totalLines, totalFunctions)
-      },
-      linting: {
-        warnings: warnings.length,
-        errors: errors.length,
-        issues: [...warnings, ...errors].map(issue => ({
-          line: issue.line,
-          column: issue.column,
-          message: issue.message,
-          rule: issue.ruleId,
-          severity: issue.severity === 1 ? 'warning' : 'error'
-        }))
-      },
-      smells: detectCodeSmells(code, functions, avgCyclomatic)
+      success: true,
+      tool: 'analyzeCode',
+      explanation,
+      file: resolvedPath,
+      metrics,
+      linting,
+      smells
     };
   } catch (error) {
     logger.error(`Error analyzing code ${filePath}:`, error);
@@ -170,5 +214,7 @@ function findDuplicatePatterns(lines) {
   
   return duplicates.slice(0, 5); // Limit to 5
 }
+
+
 
 

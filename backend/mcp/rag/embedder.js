@@ -169,3 +169,5 @@ function generateFallbackEmbedding(text) {
   return embedding.map(val => magnitude > 0 ? val / magnitude : 0);
 }
 
+
+

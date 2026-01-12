@@ -83,25 +83,64 @@ async function callOpenAI(prompt, options) {
 }
 
 /**
- * Call Ollama API
+ * Call Ollama API (using chat endpoint for better compatibility)
  */
 async function callOllama(prompt, options) {
-  const model = options.model || config.ai.ollama.model;
-  const baseUrl = config.ai.ollama.baseUrl;
+  const model = options.model || config.ai.ollama.model || 'qwen2.5-coder:7b';
+  const baseUrl = config.ai.ollama.baseUrl || 'http://localhost:11434';
   
-  const response = await axios.post(`${baseUrl}/api/generate`, {
-    model,
-    prompt: options.systemPrompt 
-      ? `${options.systemPrompt}\n\n${prompt}`
-      : prompt,
-    stream: false,
-    options: {
-      temperature: options.temperature || 0.7,
-      num_predict: options.maxTokens || 2000
-    }
+  const messages = [];
+  
+  if (options.systemPrompt) {
+    messages.push({
+      role: 'system',
+      content: options.systemPrompt
+    });
+  }
+  
+  messages.push({
+    role: 'user',
+    content: prompt
   });
   
-  return response.data.response;
+  try {
+    // Try chat endpoint first (newer Ollama versions)
+    const response = await axios.post(`${baseUrl}/api/chat`, {
+      model,
+      messages,
+      stream: false,
+      options: {
+        temperature: options.temperature || 0.3,
+        num_predict: options.maxTokens || 2000
+      }
+    }, {
+      timeout: 120000 // 2 minute timeout for code models
+    });
+    
+    return response.data.message?.content || response.data.response || '';
+  } catch (chatError) {
+    // Fallback to generate endpoint for older Ollama versions
+    logger.warn('Chat endpoint failed, trying generate endpoint:', chatError.message);
+    const fullPrompt = options.systemPrompt 
+      ? `${options.systemPrompt}\n\n${prompt}`
+      : prompt;
+    
+    const response = await axios.post(`${baseUrl}/api/generate`, {
+      model,
+      prompt: fullPrompt,
+      stream: false,
+      options: {
+        temperature: options.temperature || 0.3,
+        num_predict: options.maxTokens || 2000
+      }
+    }, {
+      timeout: 120000
+    });
+    
+    return response.data.response || '';
+  }
 }
+
+
 
 
