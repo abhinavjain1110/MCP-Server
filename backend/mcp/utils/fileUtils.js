@@ -96,12 +96,9 @@ export async function resolveProjectPath(userInputPath) {
 
   const normalizedInput = normalizePath(userInputPath.trim());
   const searchedPaths = [];
-  let resolvedPath = null;
-  let warning = null;
-
   logger.info(`[resolveProjectPath] Incoming path: ${userInputPath}`);
 
-  // 1. If absolute path, use it directly
+  // 1. Absolute path
   if (path.isAbsolute(userInputPath)) {
     const normalized = path.normalize(userInputPath);
     searchedPaths.push(normalized);
@@ -114,9 +111,26 @@ export async function resolveProjectPath(userInputPath) {
       };
     }
     logger.warn(`[resolveProjectPath] Absolute path not found: ${normalized}`);
+    return {
+      success: false,
+      message: `File not found: ${normalized}`,
+      searchedPaths: [normalized]
+    };
   }
 
-  // 2. Paths starting with backend/
+  // 2. Relative to project root
+  const rootCandidate = path.resolve(projectRoot, normalizedInput);
+  searchedPaths.push(rootCandidate);
+  if (await fileExists(rootCandidate)) {
+    logger.info(`[resolveProjectPath] Found relative to project root: ${rootCandidate}`);
+    return {
+      success: true,
+      path: rootCandidate,
+      searchedPaths: [rootCandidate]
+    };
+  }
+
+  // 3. Relative to backend
   if (normalizedInput.startsWith('backend/')) {
     const relativePath = normalizedInput.replace(/^backend\//, '');
     const candidate = path.resolve(backendDir, relativePath);
@@ -129,9 +143,14 @@ export async function resolveProjectPath(userInputPath) {
         searchedPaths: [candidate]
       };
     }
+    return {
+      success: false,
+      message: `File not found: ${candidate}`,
+      searchedPaths: [candidate]
+    };
   }
 
-  // 3. Paths starting with src/ or frontend/
+  // 4. Relative to frontend
   if (normalizedInput.startsWith('src/') || normalizedInput.startsWith('frontend/')) {
     const relativePath = normalizedInput.replace(/^(src|frontend)\//, '');
     const candidate = path.resolve(frontendDir, relativePath);
@@ -144,104 +163,20 @@ export async function resolveProjectPath(userInputPath) {
         searchedPaths: [candidate]
       };
     }
-  }
-
-  // 4. Try relative to backend directory
-  const backendCandidate = path.resolve(backendDir, normalizedInput);
-  searchedPaths.push(backendCandidate);
-  if (await fileExists(backendCandidate)) {
-    logger.info(`[resolveProjectPath] Found relative to backend: ${backendCandidate}`);
     return {
-      success: true,
-      path: backendCandidate,
-      searchedPaths: [backendCandidate]
+      success: false,
+      message: `File not found: ${candidate}`,
+      searchedPaths: [candidate]
     };
   }
 
-  // 5. Try relative to frontend directory
-  const frontendCandidate = path.resolve(frontendDir, normalizedInput);
-  searchedPaths.push(frontendCandidate);
-  if (await fileExists(frontendCandidate)) {
-    logger.info(`[resolveProjectPath] Found relative to frontend: ${frontendCandidate}`);
-    return {
-      success: true,
-      path: frontendCandidate,
-      searchedPaths: [frontendCandidate]
-    };
-  }
-
-  // 6. Try relative to project root
-  const rootCandidate = path.resolve(projectRoot, normalizedInput);
-  searchedPaths.push(rootCandidate);
-  if (await fileExists(rootCandidate)) {
-    logger.info(`[resolveProjectPath] Found relative to project root: ${rootCandidate}`);
-    return {
-      success: true,
-      path: rootCandidate,
-      searchedPaths: [rootCandidate]
-    };
-  }
-
-  // 7. Recursive search for filename/partial path
-  const fileName = path.basename(normalizedInput);
-  logger.info(`[resolveProjectPath] Searching recursively for: ${fileName}`);
-  
-  const backendMatches = await searchFileInDirectory(backendDir, fileName);
-  const frontendMatches = await searchFileInDirectory(frontendDir, fileName);
-  const rootMatches = await searchFileInDirectory(projectRoot, fileName);
-  
-  const allMatches = [...backendMatches, ...frontendMatches, ...rootMatches];
-  searchedPaths.push(...allMatches);
-
-  if (allMatches.length > 0) {
-    // Use first match, but warn if multiple
-    resolvedPath = allMatches[0];
-    if (allMatches.length > 1) {
-      warning = `Multiple files found with name "${fileName}". Using first match: ${resolvedPath}`;
-      logger.warn(`[resolveProjectPath] ${warning}`);
-      logger.warn(`[resolveProjectPath] Other matches: ${allMatches.slice(1).join(', ')}`);
-    }
-    logger.info(`[resolveProjectPath] Found via recursive search: ${resolvedPath}`);
-    return {
-      success: true,
-      path: resolvedPath,
-      searchedPaths: allMatches,
-      warning
-    };
-  }
-
-  // 8. Try with common extensions if no extension provided
-  if (!path.extname(fileName)) {
-    const extensions = ['.js', '.jsx', '.ts', '.tsx', '.json', '.md'];
-    for (const ext of extensions) {
-      const withExt = fileName + ext;
-      const extMatches = [
-        ...(await searchFileInDirectory(backendDir, withExt)),
-        ...(await searchFileInDirectory(frontendDir, withExt)),
-        ...(await searchFileInDirectory(projectRoot, withExt))
-      ];
-      searchedPaths.push(...extMatches);
-      if (extMatches.length > 0) {
-        resolvedPath = extMatches[0];
-        logger.info(`[resolveProjectPath] Found with extension ${ext}: ${resolvedPath}`);
-        return {
-          success: true,
-          path: resolvedPath,
-          searchedPaths: extMatches,
-          warning: extMatches.length > 1 ? `Multiple files found. Using first match.` : null
-        };
-      }
-    }
-  }
-
-  // File not found
+  // 5. No guessing, no recursive search, no extension guessing
   logger.error(`[resolveProjectPath] File not found: ${userInputPath}`);
   logger.error(`[resolveProjectPath] Searched paths: ${searchedPaths.join(', ')}`);
-  
   return {
     success: false,
-    message: 'File not found. The file path you provided does not exist in the project.',
-    searchedPaths: [...new Set(searchedPaths.map(p => normalizePath(p)))]
+    message: `File not found: ${userInputPath}`,
+    searchedPaths: searchedPaths.map(p => normalizePath(p))
   };
 }
 

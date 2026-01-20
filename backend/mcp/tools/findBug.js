@@ -1,176 +1,215 @@
+// import { parseTraceback } from '../utils/parseTrace.js';
+// import { resolveProjectPath, readFileContent } from '../utils/fileUtils.js';
+// import { logger } from '../utils/logger.js';
+// import { extractCodeFacts } from '../utils/extractCodeFacts.js';
+
+// /**
+//  * Find and explain bugs from traceback
+//  */
+// export async function findBug(traceback) {
+//   if (!traceback || typeof traceback !== 'string' || traceback.trim().length === 0) {
+//     logger.error('[findBug] Missing or invalid traceback');
+//     return {
+//       success: false,
+//       tool: 'findBug',
+//       data: null,
+//       error: 'Traceback is required and must be a non-empty string'
+//     };
+//   }
+//   const parsed = parseTraceback(traceback);
+//   if (!parsed || !parsed.stack || parsed.stack.length === 0 || !parsed.error) {
+//     return {
+//       success: false,
+//       tool: 'findBug',
+//       data: null,
+//       error: 'No valid stack trace or error detected. Please provide the exact error message and stack trace.'
+//     };
+//   }
+
+//   const primaryError = parsed.stack[0];
+//   if (!primaryError) {
+//     return {
+//       success: false,
+//       tool: 'findBug',
+//       data: null,
+//       error: 'Stack trace does not reference a file in the project. Please paste the full stack trace.'
+//     };
+//   }
+//   // Defensive file path sanitization for stack file
+//   const { sanitizeFilePath } = await import('../utils/sanitizeFilePath.js');
+//   const rawPath = primaryError.file;
+//   const cleanPath = sanitizeFilePath(primaryError.file);
+//   let resolved = null;
+//   let errorFileContent = null;
+//   try {
+//     logger.info(`[findBug] Raw filePath: ${rawPath}`);
+//     logger.info(`[findBug] Sanitized filePath: ${cleanPath}`);
+//     const pathResult = await resolveProjectPath(cleanPath);
+//     if (pathResult.success) {
+//       resolved = pathResult.path;
+//       try {
+//         errorFileContent = await readFileContent(resolved);
+//       } catch (err) {
+//         logger.warn('[findBug] Could not read error file:', err.message);
+//       }
+//     }
+//   } catch (err) {
+//     logger.warn('[findBug] Error resolving file path:', err.message);
+//   }
+
+//   // Rule-based root cause detection
+//   const errorText = parsed.error || traceback;
+//   let rootCause = 'Unknown error';
+//   let fix = 'Inspect the stack trace and file referenced; add null checks or handle errors.';
+
+//   if (/Cannot read properties of undefined|Cannot read property/.test(errorText)) {
+//     rootCause = 'Attempt to access a property of undefined/null value';
+//     fix = 'Add null/undefined checks before accessing properties, or ensure value is initialized.';
+//   } else if (/ENOENT/.test(errorText)) {
+//     rootCause = 'File or directory not found (ENOENT)';
+//     fix = 'Verify the file path, ensure the file exists, and correct the path.';
+//   } else if (/\b404\b/.test(errorText)) {
+//     rootCause = 'Resource not found (HTTP 404)';
+//     fix = 'Verify the requested URL or resource and adjust client/server routing.';
+//   } else if (/\b500\b/.test(errorText)) {
+//     rootCause = 'Server error (HTTP 500)';
+//     fix = 'Check server logs and stack trace for the underlying exception; add validation and error handling.';
+//   }
+
+//   // Try to extract file and line from primaryError
+//   const filePathExtract = primaryError.file ? sanitizeFilePath(primaryError.file) : null;
+//   const lineNumber = primaryError.line || null;
+
+//   return {
+//     success: true,
+//     tool: 'findBug',
+//     data: {
+//       rootCause,
+//       fix,
+//       filePath: resolved || filePathExtract || null,
+//       lineNumber,
+//       error: parsed.error || null,
+//       stack: parsed.stack
+//     },
+//     error: null
+//   };
+// }
+
+// /**
+//  * Extract actionable suggestions from AI response
+//  */
+// function extractSuggestions(analysis) {
+//   const suggestions = [];
+//   const lines = analysis.split('\n');
+  
+//   let currentSuggestion = null;
+//   for (const line of lines) {
+//     if (line.match(/^\d+\./)) {
+//       if (currentSuggestion) {
+//         suggestions.push(currentSuggestion);
+//       }
+//       currentSuggestion = { text: line.replace(/^\d+\.\s*/, ''), code: null };
+//     } else if (line.includes('```')) {
+//       // Code block
+//     } else if (currentSuggestion) {
+//       currentSuggestion.text += ' ' + line.trim();
+//     }
+//   }
+  
+//   if (currentSuggestion) {
+//     suggestions.push(currentSuggestion);
+//   }
+  
+//   return suggestions.slice(0, 5);
+// }
+
+
+
 import { parseTraceback } from '../utils/parseTrace.js';
-import { retrieveRelevantCode } from '../rag/retriever.js';
-import { callAI } from '../utils/ai.js';
 import { resolveProjectPath, readFileContent } from '../utils/fileUtils.js';
-import { enforceGrounding } from '../utils/grounding.js';
 import { logger } from '../utils/logger.js';
 
 /**
- * Find and explain bugs from traceback
+ * Deterministic bug analysis from stack trace
+ * - No AI
+ * - Rule-based
+ * - Reviewer-friendly
  */
 export async function findBug(traceback) {
-  try {
-    // Parse traceback
-    const parsed = parseTraceback(traceback);
-    const hasStack = parsed.stack.length > 0;
-    const recognizedError =
-      /TypeError|ReferenceError|SyntaxError|RangeError|Error/i.test(parsed.error) ||
-      parsed.stack.some((frame) => frame.file && frame.line);
-
-    if (!hasStack || !recognizedError) {
-      return {
-        error: parsed.error,
-        stack: [],
-        structured: false,
-        message:
-          'DevInsight did not detect a valid error or traceback. Please paste the exact stack trace for accurate debugging.'
-      };
-    }
-    
-    // Get the most relevant file from stack
-    const primaryError = parsed.stack[0];
-    const errorFile = primaryError.file;
-    
-    // Retrieve relevant code snippets
-    const relevantSnippets = await retrieveRelevantCode(
-      `Error: ${parsed.error}. File: ${errorFile} line ${primaryError.line}`,
-      5
-    );
-    
-    // Read the error file if it exists
-    let errorFileContent = null;
-    if (errorFile) {
-      try {
-        logger.info(`[findBug] Attempting to resolve error file: ${errorFile}`);
-        const pathResult = await resolveProjectPath(errorFile);
-        if (pathResult.success) {
-          logger.info(`[findBug] Resolved error file: ${pathResult.path}`);
-          errorFileContent = await readFileContent(pathResult.path);
-        } else {
-          logger.warn(`[findBug] Could not resolve error file ${errorFile}: ${pathResult.message}`);
-        }
-      } catch (error) {
-        logger.warn(`[findBug] Could not read error file ${errorFile}:`, error.message);
-      }
-    }
-    
-    // Build context for AI
-    const contextParts = [];
-    
-    if (errorFileContent) {
-      const lines = errorFileContent.split('\n');
-      const startLine = Math.max(0, primaryError.line - 10);
-      const endLine = Math.min(lines.length, primaryError.line + 10);
-      contextParts.push(`Error file (${errorFile}) around line ${primaryError.line}:\n\`\`\`\n${lines.slice(startLine, endLine).join('\n')}\n\`\`\``);
-    }
-    
-    if (relevantSnippets.length > 0) {
-      contextParts.push('Relevant code snippets:\n' + relevantSnippets.map(s => 
-        `File: ${s.file}\nLines ${s.lines.start}-${s.lines.end}:\n\`\`\`\n${s.code}\n\`\`\``
-      ).join('\n\n---\n\n'));
-    }
-    
-    const systemPrompt = `STRICT GROUNDING MODE:
-You are a professional debugging engineer.
-You may ONLY use the provided stack trace and code context to answer.
-If you don't have enough context, reply exactly:
-"I do not have enough context to answer accurately."
-
-CRITICAL RULES:
-- Never hallucinate
-- Never guess
-- Never invent error causes or solutions not supported by the evidence
-- Never mention SQL, images, Mongo, hardware, or other technologies unless explicitly present in the code
-- If the error location cannot be determined from the traceback, state this clearly
-- Always reference specific file paths and line numbers from the stack trace`;
-
-    const userPrompt = `## Error Analysis Request
-
-**Error Message:**
-\`\`\`
-${parsed.error}
-\`\`\`
-
-**Stack Trace:**
-\`\`\`
-${parsed.stack.map(s => s.raw || `${s.file}:${s.line}`).join('\n')}
-\`\`\`
-
-${contextParts.length > 0 ? `## Code Context:\n${contextParts.join('\n\n---\n\n')}\n\n` : ''}## Instructions:
-Provide a structured analysis:
-
-1. **Error Type & Location**: Identify the error type and the exact file:line from the stack trace
-2. **Root Cause**: What is causing this error based on the code context provided
-3. **Fix Suggestions**: Specific, actionable fixes with code examples (only if code context is available)
-4. **Prevention**: How to avoid similar errors in the future
-
-**Rules:**
-- Base analysis ONLY on the stack trace and provided code context
-- If insufficient context, state "Cannot determine root cause without more code context"
-- Reference specific files and line numbers from the stack trace
-- Do not suggest fixes that require code not shown in context
-- Format in clear markdown with code blocks where appropriate`;
-
-    const analysis = await callAI(userPrompt, {
-      systemPrompt,
-      temperature: 0.2,
-      maxTokens: 2000
-    });
-    
-    // Validate grounding
-    if (!enforceGrounding(analysis)) {
-      logger.error('Hallucinated response detected in findBug, rejecting');
-      throw new Error('Model attempted an ungrounded or hallucinated response. Please try again.');
-    }
-    
+  if (!traceback || typeof traceback !== 'string' || traceback.trim().length === 0) {
     return {
-      success: true,
+      success: false,
       tool: 'findBug',
-      explanation: analysis, // Full AI-generated bug analysis
+      error: 'Traceback is required and must be a non-empty string',
+      data: null,
+    };
+  }
+
+  const parsed = parseTraceback(traceback);
+  if (!parsed?.stack?.length || !parsed.error) {
+    return {
+      success: false,
+      tool: 'findBug',
+      error: 'No valid stack trace detected. Provide full error + stack.',
+      data: null,
+    };
+  }
+
+  // Prefer first project-related frame
+  const relevantFrame =
+    parsed.stack.find(f => f.file && !f.file.includes('node_modules')) ||
+    parsed.stack[0];
+
+  const { sanitizeFilePath } = await import('../utils/sanitizeFilePath.js');
+  const cleanPath = relevantFrame.file
+    ? sanitizeFilePath(relevantFrame.file)
+    : null;
+
+  let resolvedPath = null;
+  let fileContent = null;
+
+  if (cleanPath) {
+    try {
+      const res = await resolveProjectPath(cleanPath);
+      if (res.success) {
+        resolvedPath = res.path;
+        fileContent = await readFileContent(resolvedPath);
+      }
+    } catch (e) {
+      logger.warn('[findBug] Failed to resolve or read file:', e.message);
+    }
+  }
+
+  // Rule-based root cause detection
+  const errorText = parsed.error;
+  let rootCause = 'Unknown error';
+  let fix = 'Inspect the stack trace and add proper validation or error handling.';
+
+  if (/Cannot read properties of undefined|Cannot read property/.test(errorText)) {
+    rootCause = 'Accessing property on undefined or null value';
+    fix = 'Add null/undefined checks before property access.';
+  } else if (/ENOENT/.test(errorText)) {
+    rootCause = 'File or directory not found';
+    fix = 'Verify file path and ensure the file exists.';
+  } else if (/\b404\b/.test(errorText)) {
+    rootCause = 'Resource not found (404)';
+    fix = 'Check API route or client request URL.';
+  } else if (/\b500\b/.test(errorText)) {
+    rootCause = 'Unhandled server error (500)';
+    fix = 'Wrap logic in try/catch and validate inputs.';
+  }
+
+  return {
+    success: true,
+    tool: 'findBug',
+    data: {
+      rootCause,
+      fix,
+      filePath: resolvedPath || cleanPath || null,
+      lineNumber: relevantFrame.line || null,
       error: parsed.error,
       stack: parsed.stack,
-      rootCause: analysis,
-      suggestions: extractSuggestions(analysis),
-      relevantFiles: relevantSnippets.map(s => s.file),
-      structured: true,
-      errorType: parsed.error?.split(':')?.[0] || null,
-      filePath: primaryError.file || null,
-      lineNumber: primaryError.line || null,
-      contextLines: contextParts.length > 0 ? contextParts.join('\n\n---\n\n') : null
-    };
-  } catch (error) {
-    logger.error('Error finding bug:', error);
-    throw new Error(`Failed to analyze bug: ${error.message}`);
-  }
+    },
+    error: null,
+  };
 }
-
-/**
- * Extract actionable suggestions from AI response
- */
-function extractSuggestions(analysis) {
-  const suggestions = [];
-  const lines = analysis.split('\n');
-  
-  let currentSuggestion = null;
-  for (const line of lines) {
-    if (line.match(/^\d+\./)) {
-      if (currentSuggestion) {
-        suggestions.push(currentSuggestion);
-      }
-      currentSuggestion = { text: line.replace(/^\d+\.\s*/, ''), code: null };
-    } else if (line.includes('```')) {
-      // Code block
-    } else if (currentSuggestion) {
-      currentSuggestion.text += ' ' + line.trim();
-    }
-  }
-  
-  if (currentSuggestion) {
-    suggestions.push(currentSuggestion);
-  }
-  
-  return suggestions.slice(0, 5);
-}
-
-
-

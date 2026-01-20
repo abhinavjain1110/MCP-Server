@@ -128,8 +128,15 @@ export default function MessageBubble({ message }) {
       const data = message.data;
       
       // Fallback renderer: if data is missing or is just a string, render as markdown
+      // Also handle cases where content exists but data might be null
       if (!data || typeof data === 'string') {
-        return renderMarkdown(data || message.content);
+        const contentToRender = message.content || data || 'No content available';
+        return renderMarkdown(contentToRender);
+      }
+      
+      // If we have content but no specific tool rendering, render the content
+      if (message.content && !message.tool) {
+        return renderMarkdown(message.content);
       }
 
       // Render based on tool type
@@ -138,56 +145,56 @@ export default function MessageBubble({ message }) {
         const analyzeColors = toolColors.analyzeCode;
         return (
           <div className="space-y-4">
-            <div className={`bg-gradient-to-br ${analyzeColors.bg} ${analyzeColors.border} border p-5 rounded-xl shadow-md`}>
-              <h3 className={`font-bold text-lg ${analyzeColors.text} mb-4 flex items-center gap-2`}>
+            <div className={`bg-black border border-gray-800 p-5 rounded-xl shadow-md`}>
+              <h3 className={`font-bold text-lg text-white mb-4 flex items-center gap-2`}>
                 <span className="text-2xl">{toolIcons.analyzeCode}</span>
                 Code Analysis
               </h3>
               <div className="grid grid-cols-2 gap-4">
-                <div className="bg-white/60 backdrop-blur-sm p-3 rounded-lg">
-                  <span className="text-gray-600 text-sm">Total Lines</span>
-                  <div className={`text-xl font-bold ${analyzeColors.text} mt-1`}>{data.metrics?.totalLines || 'N/A'}</div>
+                <div className="bg-black p-3 rounded-lg border border-gray-800 text-white">
+                  <span className="text-gray-300 text-sm">Total Lines</span>
+                  <div className={`text-xl font-bold text-white mt-1`}>{data.metrics?.totalLines || 'N/A'}</div>
                 </div>
-                <div className="bg-white/60 backdrop-blur-sm p-3 rounded-lg">
-                  <span className="text-gray-600 text-sm">Functions</span>
-                  <div className={`text-xl font-bold ${analyzeColors.text} mt-1`}>{data.metrics?.totalFunctions || 'N/A'}</div>
+                <div className="bg-black p-3 rounded-lg border border-gray-800 text-white">
+                  <span className="text-gray-300 text-sm">Functions</span>
+                  <div className={`text-xl font-bold text-white mt-1`}>{data.metrics?.totalFunctions || 'N/A'}</div>
                 </div>
-                <div className="bg-white/60 backdrop-blur-sm p-3 rounded-lg">
-                  <span className="text-gray-600 text-sm">Avg Complexity</span>
-                  <div className={`text-xl font-bold ${analyzeColors.text} mt-1`}>{data.metrics?.avgCyclomatic || 'N/A'}</div>
+                <div className="bg-black p-3 rounded-lg border border-gray-800 text-white">
+                  <span className="text-gray-300 text-sm">Avg Complexity</span>
+                  <div className={`text-xl font-bold text-white mt-1`}>{data.metrics?.avgCyclomatic || 'N/A'}</div>
                 </div>
-                <div className="bg-white/60 backdrop-blur-sm p-3 rounded-lg">
-                  <span className="text-gray-600 text-sm">Maintainability</span>
-                  <div className={`text-xl font-bold ${analyzeColors.text} mt-1`}>{data.metrics?.maintainabilityIndex || 'N/A'}/100</div>
+                <div className="bg-black p-3 rounded-lg border border-gray-800 text-white">
+                  <span className="text-gray-300 text-sm">Maintainability</span>
+                  <div className={`text-xl font-bold text-white mt-1`}>{data.metrics?.maintainabilityIndex || 'N/A'}/100</div>
                 </div>
               </div>
             </div>
-            
+
             {data.linting && (data.linting.warnings > 0 || data.linting.errors > 0) && (
-              <div className="bg-gradient-to-br from-yellow-50 to-amber-50 border border-yellow-200 p-5 rounded-xl shadow-md">
-                <h4 className="font-bold text-yellow-900 mb-3 flex items-center gap-2">
+              <div className="bg-black border border-yellow-700 p-5 rounded-xl shadow-md text-white">
+                <h4 className="font-bold text-yellow-400 mb-3 flex items-center gap-2">
                   <span>⚠️</span>
                   Linting Issues ({data.linting.errors} errors, {data.linting.warnings} warnings)
                 </h4>
                 <div className="space-y-2 text-sm">
                   {data.linting.issues?.slice(0, 5).map((issue, idx) => (
-                    <div key={idx} className="bg-white/60 backdrop-blur-sm p-2 rounded text-yellow-800">
+                    <div key={idx} className="bg-black p-2 rounded border border-yellow-800 text-yellow-300">
                       <span className="font-semibold">Line {issue.line}:</span> {issue.message}
                     </div>
                   ))}
                 </div>
               </div>
             )}
-            
+
             {data.smells && data.smells.length > 0 && (
-              <div className="bg-gradient-to-br from-orange-50 to-red-50 border border-orange-200 p-5 rounded-xl shadow-md">
-                <h4 className="font-bold text-orange-900 mb-3 flex items-center gap-2">
+              <div className="bg-black border border-orange-800 p-5 rounded-xl shadow-md text-white">
+                <h4 className="font-bold text-orange-300 mb-3 flex items-center gap-2">
                   <span>👃</span>
                   Code Smells
                 </h4>
-                <ul className="list-disc list-inside space-y-2 text-sm text-orange-800">
+                <ul className="list-disc list-inside space-y-2 text-sm text-orange-300">
                   {data.smells.map((smell, idx) => (
-                    <li key={idx} className="bg-white/60 backdrop-blur-sm p-2 rounded">{smell.message}</li>
+                    <li key={idx} className="bg-black p-2 rounded border border-gray-800">{smell.message}</li>
                   ))}
                 </ul>
               </div>
@@ -197,14 +204,22 @@ export default function MessageBubble({ message }) {
 
       case 'explainCode':
         const explainColors = toolColors.explainCode;
+        const explanationContent = message.content || data?.explanation || data?.analysis || 'No explanation available';
         return (
           <div className="space-y-4">
-            <div className={`bg-gradient-to-br ${explainColors.bg} ${explainColors.border} border p-5 rounded-xl shadow-md`}>
-              <h3 className={`font-bold text-lg ${explainColors.text} mb-4 flex items-center gap-2`}>
+            <div className={`bg-black border border-gray-800 p-5 rounded-xl shadow-md`}>
+              <h3 className={`font-bold text-lg text-white mb-4 flex items-center gap-2`}>
                 <span className="text-2xl">{toolIcons.explainCode}</span>
                 Code Explanation
               </h3>
-              {renderMarkdown(message.content || data.explanation || data.analysis)}
+              <div className="text-white">
+                {renderMarkdown(explanationContent)}
+              </div>
+              {data?.filePath && (
+                <div className="mt-4 text-sm text-gray-300">
+                  <strong>File:</strong> {data.filePath}
+                </div>
+              )}
             </div>
           </div>
         );
@@ -214,28 +229,28 @@ export default function MessageBubble({ message }) {
         return (
           <div className="space-y-4">
             {(data.error || message.content) && (
-              <div className={`bg-gradient-to-br ${bugColors.bg} ${bugColors.border} border-l-4 border-red-500 p-5 rounded-xl shadow-md`}>
-                <h3 className={`font-bold text-lg ${bugColors.text} mb-3 flex items-center gap-2`}>
+              <div className={`bg-black border border-red-700 p-5 rounded-xl shadow-md`}>
+                <h3 className={`font-bold text-lg text-white mb-3 flex items-center gap-2`}>
                   <span className="text-2xl">{toolIcons.findBug}</span>
                   Error Analysis
                 </h3>
-                <div className="bg-white/60 backdrop-blur-sm p-4 rounded-lg">
-                  <p className="text-red-800 font-mono text-sm whitespace-pre-wrap">{data.error || message.content}</p>
+                <div className="bg-black p-4 rounded-lg border border-red-800">
+                  <p className="text-red-400 font-mono text-sm whitespace-pre-wrap">{data.error || message.content}</p>
                 </div>
               </div>
             )}
-            
+
             {renderMarkdown(message.content || data.rootCause || data.analysis || data.explanation)}
-            
+
             {data.suggestions && data.suggestions.length > 0 && (
-              <div className="bg-gradient-to-br from-green-50 to-emerald-50 border border-green-200 p-5 rounded-xl shadow-md">
-                <h4 className="font-bold text-green-900 mb-3 flex items-center gap-2">
+              <div className="bg-black border border-green-800 p-5 rounded-xl shadow-md text-white">
+                <h4 className="font-bold text-green-300 mb-3 flex items-center gap-2">
                   <span>💡</span>
                   Suggestions
                 </h4>
-                <ul className="list-disc list-inside space-y-2 text-sm text-green-800">
+                <ul className="list-disc list-inside space-y-2 text-sm text-green-300">
                   {data.suggestions.map((suggestion, idx) => (
-                    <li key={idx} className="bg-white/60 backdrop-blur-sm p-2 rounded">
+                    <li key={idx} className="bg-black p-2 rounded border border-gray-800">
                       {suggestion.text || suggestion}
                     </li>
                   ))}
@@ -409,35 +424,35 @@ export default function MessageBubble({ message }) {
   const toolColor = message.tool ? toolColors[message.tool] : null;
   
   return (
-    <div className={`flex ${isUser ? 'justify-end' : 'justify-start'} mb-6 animate-in fade-in slide-in-from-bottom-4 duration-500`}>
+    <div className={`flex ${isUser ? 'justify-end' : 'justify-start'} mb-6`}>
       <div
-        className={`max-w-3xl w-full rounded-2xl shadow-xl p-6 transition-all duration-300 hover:shadow-2xl ${
+        className={`max-w-3xl w-full rounded-2xl shadow-xl p-6 ${
           isUser
-            ? 'bg-gradient-to-br from-blue-600 to-indigo-600 text-white'
-            : `bg-white/5 backdrop-blur-lg text-gray-100 ${toolColor ? `border-2 ${toolColor.border}` : 'border border-white/10'}`
+            ? 'bg-gray-900 text-white border border-gray-800'
+            : `bg-black text-gray-100 border border-gray-900 ${toolColor ? '' : ''}`
         }`}
       >
-        <div className="flex items-center justify-between mb-4 pb-3 border-b border-white/10">
+        <div className="flex items-center justify-between mb-4 pb-3 border-b border-gray-900">
           <div className="flex items-center gap-3">
             {!isUser && message.tool && (
               <span className="text-2xl">{toolIcons[message.tool] || '💬'}</span>
             )}
-            <span className={`text-sm font-bold ${isUser ? 'text-white' : 'text-gray-100'}`}>
+            <span className={`text-sm font-bold ${isUser ? 'text-white' : 'text-gray-100'}`}> 
               {isUser ? 'You' : 'DevInsight'}
             </span>
           </div>
           {!isUser && message.tool && (
-            <span className={`text-xs font-semibold px-3 py-1.5 rounded-full ${toolColor ? toolColor.badge : 'bg-white/10 text-gray-100'}`}>
+            <span className={`text-xs font-semibold px-3 py-1.5 rounded-full bg-gray-900 text-gray-400 border border-gray-800`}>
               {message.tool}
             </span>
           )}
           {message.timestamp && (
-            <span className={`text-xs ${isUser ? 'text-blue-100' : 'text-gray-400'}`}>
+            <span className={`text-xs ${isUser ? 'text-gray-400' : 'text-gray-600'}`}>
               {new Date(message.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
             </span>
           )}
         </div>
-        <div className="prose prose-sm max-w-none">{renderContent()}</div>
+        <div className="prose prose-sm max-w-none text-gray-200">{renderContent()}</div>
       </div>
     </div>
   );

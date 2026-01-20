@@ -28,40 +28,38 @@ export default function ChatWindow({ onSendMessage, messages, isLoading, session
       : 'Ask about code, find bugs, or request refactoring...';
 
   return (
-    <div className="flex flex-col h-full bg-gradient-to-b from-[#0B1224] via-[#0F172A] to-[#0B1224]">
+    <div className="flex flex-col h-full bg-gray-50 text-gray-900">
       <div className="flex-1 overflow-y-auto p-6 lg:p-8 space-y-4 custom-scrollbar">
         {messages.length === 0 && (
-          <div className="text-center text-slate-300 mt-16 animate-in fade-in duration-700">
-            <div className="text-7xl mb-6 animate-bounce">🌙</div>
-            <h2 className="text-3xl font-bold mb-3 bg-gradient-to-r from-blue-300 to-purple-300 bg-clip-text text-transparent">
-              Welcome to DevInsight Noir
-            </h2>
-            <p className="text-lg text-slate-400 mb-8">AI-Powered Code Analysis & Assistance</p>
-            <div className="mt-8 space-y-3 text-left max-w-lg mx-auto">
-              <div className="bg-white/5 backdrop-blur-sm p-4 rounded-xl shadow-lg shadow-blue-900/30 border border-white/10">
+          <div className="text-center text-gray-600 mt-12">
+            <div className="text-6xl mb-4">💡</div>
+            <h2 className="text-2xl font-semibold mb-2">Welcome to DevInsight</h2>
+            <p className="text-sm text-gray-500 mb-6">AI-assisted code analysis — clear, deterministic results.</p>
+            <div className="mt-6 space-y-3 text-left max-w-lg mx-auto">
+              <div className="bg-white border border-gray-100 p-3 rounded-md">
                 <div className="flex items-center gap-3">
-                  <span className="text-2xl">📊</span>
+                  <span className="text-xl">📊</span>
                   <div>
-                    <strong className="text-slate-100">Analyze Code</strong>
-                    <p className="text-sm text-slate-400 mt-1">"Analyze the code in backend/index.js"</p>
+                    <strong className="text-gray-800">Analyze Code</strong>
+                    <p className="text-sm text-gray-500 mt-1">"Analyze the code in backend/index.js"</p>
                   </div>
                 </div>
               </div>
-              <div className="bg-white/5 backdrop-blur-sm p-4 rounded-xl shadow-lg shadow-blue-900/30 border border-white/10">
+              <div className="bg-white border border-gray-100 p-3 rounded-md">
                 <div className="flex items-center gap-3">
-                  <span className="text-2xl">💡</span>
+                  <span className="text-xl">💡</span>
                   <div>
-                    <strong className="text-slate-100">Explain Code</strong>
-                    <p className="text-sm text-slate-400 mt-1">"Explain how authentication works"</p>
+                    <strong className="text-gray-800">Explain Code</strong>
+                    <p className="text-sm text-gray-500 mt-1">"Explain how authentication works"</p>
                   </div>
                 </div>
               </div>
-              <div className="bg-white/5 backdrop-blur-sm p-4 rounded-xl shadow-lg shadow-blue-900/30 border border-white/10">
+              <div className="bg-white border border-gray-100 p-3 rounded-md">
                 <div className="flex items-center gap-3">
-                  <span className="text-2xl">🐛</span>
+                  <span className="text-xl">🐛</span>
                   <div>
-                    <strong className="text-slate-100">Find Bugs</strong>
-                    <p className="text-sm text-slate-400 mt-1">"Find the bug in this traceback: [paste error]"</p>
+                    <strong className="text-gray-800">Find Bugs</strong>
+                    <p className="text-sm text-gray-500 mt-1">"Find the bug in this traceback: [paste error]"</p>
                   </div>
                 </div>
               </div>
@@ -84,7 +82,7 @@ export default function ChatWindow({ onSendMessage, messages, isLoading, session
         <div ref={messagesEndRef} />
       </div>
 
-      <form onSubmit={handleSubmit} className="border-t border-white/10 bg-[#0B1224]/90 backdrop-blur-xl p-5 shadow-[0_-10px_50px_-30px_rgba(0,0,0,0.8)]">
+      <form onSubmit={handleSubmit} className="border-t border-gray-100 bg-white p-4">
         <div className="flex gap-3 max-w-5xl mx-auto">
           <div className="flex-1 relative">
             <input
@@ -92,7 +90,7 @@ export default function ChatWindow({ onSendMessage, messages, isLoading, session
               value={input}
               onChange={(e) => setInput(e.target.value)}
               placeholder={placeholder}
-              className="w-full px-5 py-3.5 pr-12 border border-white/10 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/70 focus:border-transparent transition-all bg-white/5 shadow-inner shadow-blue-900/20 disabled:opacity-50 disabled:cursor-not-allowed text-white placeholder:text-slate-500"
+              className="w-full px-4 py-3 pr-12 border border-gray-200 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-transparent transition-all bg-white disabled:opacity-50 disabled:cursor-not-allowed text-gray-800 placeholder:text-gray-400"
               disabled={isLoading}
             />
             <div className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400">
@@ -104,7 +102,7 @@ export default function ChatWindow({ onSendMessage, messages, isLoading, session
           <button
             type="submit"
             disabled={isLoading || !input.trim()}
-            className="px-8 py-3.5 bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-xl hover:from-blue-700 hover:to-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed transition-all shadow-[0_10px_40px_-20px_rgba(79,70,229,0.8)] font-semibold flex items-center gap-2 min-w-[120px] justify-center"
+            className="px-4 py-2 bg-indigo-600 text-white rounded-md hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed transition-all font-medium flex items-center gap-2 min-w-[100px] justify-center"
           >
             {isLoading ? (
               <>

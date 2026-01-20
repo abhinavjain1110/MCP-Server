@@ -131,10 +131,11 @@ ${query ? `**Query:** "${query}"` : ''}`;
       success: false,
       tool: 'gitHistory',
       explanation: `Git repository not found or error: ${error.message}. Make sure you are in a Git repository or provide a valid repo path.`,
+      message: `Failed to get git history: ${error.message || 'Unknown error'}`,
       query: query || 'all',
       totalCommits: 0,
       commits: [],
-      error: error.message,
+      error: error.message || 'Unknown error',
       note: 'Make sure you are in a Git repository or provide a valid repo path'
     };
   }

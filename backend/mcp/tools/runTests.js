@@ -295,13 +295,19 @@ ${testSuccess ? '✅ All tests passed!' : `❌ ${summary.failed} test(s) failed.
     logger.error('Error running tests:', error);
     return {
       success: false,
-      error: error.message,
+      tool: 'runTests',
+      error: error.message || 'Failed to run tests',
+      message: `Failed to run tests: ${error.message || 'Unknown error'}`,
+      explanation: `Test execution failed: ${error.message || 'Unknown error'}`,
       summary: {
         total: 0,
         passed: 0,
         failed: 0,
         skipped: 0
-      }
+      },
+      failures: [],
+      aiSummary: null,
+      raw: null
     };
   }
 }

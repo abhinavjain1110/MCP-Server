@@ -16,6 +16,7 @@ function App() {
   const [sessions, setSessions] = useState([]);
   const [currentSessionId, setCurrentSessionId] = useState(null);
   const [sessionTitle, setSessionTitle] = useState('New chat');
+  const [theme, setTheme] = useState(() => localStorage.getItem('devinsight_theme') || 'light');
   const navigate = useNavigate();
   const { user, login, signup, logout, loading, setError, error } = useAuth();
 
@@ -33,8 +34,15 @@ function App() {
           if (cachedTitle) setSessionTitle(cachedTitle);
         }
       }
-      await fetchSessions();
-      await startNewSession();
+      const serverSessions = await fetchSessions();
+      // Only create a new session when there are no sessions anywhere and no current session cached
+      const hasAnySession = (serverSessions && serverSessions.length > 0) || (cachedSessions && cachedSessions.length > 0);
+      const cachedCurrent = localStorage.getItem('devinsight_current_session');
+      if (!hasAnySession && !cachedCurrent) {
+        await startNewSession();
+      } else if (cachedCurrent && (!messages || messages.length === 0)) {
+        await loadSession(cachedCurrent);
+      }
     } catch (error) {
       console.error('Failed to bootstrap chat:', error);
     }
@@ -47,6 +55,19 @@ function App() {
     }
   }, [user, loading, bootstrapChat, navigate]);
 
+  // Apply theme to document root and persist
+  useEffect(() => {
+    try {
+      if (theme === 'dark') document.documentElement.classList.add('dark');
+      else document.documentElement.classList.remove('dark');
+      localStorage.setItem('devinsight_theme', theme);
+    } catch (e) {
+      console.error('Failed to apply theme:', e);
+    }
+  }, [theme]);
+
+  const toggleTheme = () => setTheme((t) => (t === 'dark' ? 'light' : 'dark'));
+
   const fetchSessions = async () => {
     try {
       const res = await chatAPI.listSessions();
@@ -54,11 +75,13 @@ function App() {
       const list = res.success ? (res.data || []) : [];
       setSessions(list);
       localStorage.setItem('devinsight_sessions', JSON.stringify(list));
+      return list;
     } catch (error) {
       console.error('Failed to fetch sessions:', error);
       // Use cached sessions if available
       const cached = JSON.parse(localStorage.getItem('devinsight_sessions') || '[]');
       setSessions(cached);
+      return cached;
     }
   };
 
@@ -92,36 +115,76 @@ function App() {
       }
       setCurrentSessionId(sessionId);
       setSessionTitle(res.data.title || 'New chat');
-      const msgs = res.data.messages || [];
+      // Ensure messages array is properly formatted with all required fields
+      const msgs = (res.data.messages || []).map(msg => ({
+        role: msg.role || 'user',
+        content: msg.content || '',
+        tool: msg.tool || null,
+        data: msg.data || null,
+        success: msg.success !== undefined ? msg.success : true,
+        timestamp: msg.timestamp || new Date().toISOString()
+      }));
       setMessages(msgs);
       localStorage.setItem('devinsight_current_session', sessionId);
       localStorage.setItem(`devinsight_messages_${sessionId}`, JSON.stringify(msgs));
+      // Update sessions list to reflect any title changes
+      await fetchSessions();
     } catch (error) {
       console.error('Failed to load session:', error);
       // Try to load from cache
       const cached = JSON.parse(localStorage.getItem(`devinsight_messages_${sessionId}`) || '[]');
       setMessages(cached);
+      // Still set the session ID even if loading from cache
+      setCurrentSessionId(sessionId);
     }
   };
 
   const persistMessage = async (msg, sessionId) => {
     try {
-      const res = await chatAPI.addMessage(sessionId, msg);
+      // Ensure message has all required fields
+      const messageToSave = {
+        role: msg.role || 'user',
+        content: msg.content || '',
+        tool: msg.tool || null,
+        data: msg.data || null,
+        timestamp: msg.timestamp || new Date().toISOString()
+      };
+      
+      const res = await chatAPI.addMessage(sessionId, messageToSave);
       // Backend returns: { success: true, data: { ...session with updated messages } }
       if (res.success && res.data?.messages) {
         // Update from server response to ensure consistency
-        localStorage.setItem(`devinsight_messages_${sessionId}`, JSON.stringify(res.data.messages));
+        const serverMessages = res.data.messages.map(m => ({
+          role: m.role || 'user',
+          content: m.content || '',
+          tool: m.tool || null,
+          data: m.data || null,
+          success: m.success !== undefined ? m.success : true,
+          timestamp: m.timestamp || new Date().toISOString()
+        }));
+        localStorage.setItem(`devinsight_messages_${sessionId}`, JSON.stringify(serverMessages));
+        // Update local messages state if this is the current session
+        if (sessionId === currentSessionId) {
+          setMessages(serverMessages);
+        }
       } else {
         // Fallback to local storage
         const existing = JSON.parse(localStorage.getItem(`devinsight_messages_${sessionId}`) || '[]');
-        const next = [...existing, msg];
+        const next = [...existing, messageToSave];
         localStorage.setItem(`devinsight_messages_${sessionId}`, JSON.stringify(next));
       }
     } catch (error) {
       console.error('Failed to persist message:', error);
       // Still save locally for offline support
       const existing = JSON.parse(localStorage.getItem(`devinsight_messages_${sessionId}`) || '[]');
-      const next = [...existing, msg];
+      const messageToSave = {
+        role: msg.role || 'user',
+        content: msg.content || '',
+        tool: msg.tool || null,
+        data: msg.data || null,
+        timestamp: msg.timestamp || new Date().toISOString()
+      };
+      const next = [...existing, messageToSave];
       localStorage.setItem(`devinsight_messages_${sessionId}`, JSON.stringify(next));
     }
   };
@@ -181,18 +244,25 @@ function App() {
           }
           break;
         case 'findBug':
-          response = await mcpAPI.findBug(parsed.query);
-          // Check if response indicates no valid traceback
-          if (response.success && (!response.data?.stack || (Array.isArray(response.data.stack) && response.data.stack.length === 0))) {
-            response = {
-              success: false,
-              tool: 'findBug',
-              message: 'DevInsight did not detect a valid error or traceback. Please paste the exact stack trace for accurate debugging.',
-              data: {
-                explanation:
-                  'DevInsight did not detect a valid error or traceback. Please paste the exact stack trace for accurate debugging.'
-              }
-            };
+          // Determine if this is static analysis (has target file) or traceback analysis
+          if (parsed.target && parsed.bugDetectionType === 'static') {
+            // Static bug detection for a file
+            response = await mcpAPI.findBug(null, parsed.target);
+          } else {
+            // Traceback-based bug detection
+            response = await mcpAPI.findBug(parsed.query);
+            // Check if response indicates no valid traceback
+            if (response.success && (!response.data?.stack || (Array.isArray(response.data.stack) && response.data.stack.length === 0))) {
+              response = {
+                success: false,
+                tool: 'findBug',
+                message: 'DevInsight did not detect a valid error or traceback. Please paste the exact stack trace for accurate debugging.',
+                data: {
+                  explanation:
+                    'DevInsight did not detect a valid error or traceback. Please paste the exact stack trace for accurate debugging.'
+                }
+              };
+            }
           }
           break;
         case 'refactor':
@@ -233,9 +303,10 @@ function App() {
       // Handle response structure consistently - prioritize explanation field
       let assistantContent = '';
       if (!response.success) {
+        // Error responses: explanation > message > error
         assistantContent = response.explanation || response.message || response.error || 'An error occurred';
       } else {
-        // Priority: explanation > data.explanation > message > data.rootCause > data.summary > fallback
+        // Success responses: explanation > data.explanation > message > data.rootCause > data.summary > fallback
         assistantContent = response.explanation || 
           response.data?.explanation ||
           response.message ||
@@ -243,6 +314,13 @@ function App() {
           response.data?.summary ||
           (typeof response.data === 'string' ? response.data : 
            response.data ? JSON.stringify(response.data, null, 2) : 'Operation completed');
+      }
+      
+      // Ensure we have some content
+      if (!assistantContent || assistantContent.trim().length === 0) {
+        assistantContent = response.success 
+          ? 'Operation completed successfully.' 
+          : 'An error occurred while processing your request.';
       }
 
       const assistantMessage = {
@@ -254,15 +332,50 @@ function App() {
         timestamp: new Date().toISOString(),
       };
 
-      setMessages((prev) => [...prev, assistantMessage]);
-      if (sessionId) {
-        await persistMessage(assistantMessage, sessionId);
+      // Fake streaming: if the assistant content is long, gradually reveal it
+      const streamThreshold = 120;
+      if (assistantMessage.content && assistantMessage.content.length > streamThreshold) {
+        const fullText = assistantMessage.content;
+        const placeholder = { ...assistantMessage, content: '' };
+        setMessages((prev) => [...prev, placeholder]);
+
+        // Slowly append chunks to the last message
+        await new Promise((resolve) => {
+          const chunkSize = 60;
+          let index = 0;
+          const iv = setInterval(() => {
+            index += chunkSize;
+            const next = fullText.slice(0, Math.min(index, fullText.length));
+            setMessages((prev) => {
+              const copy = [...prev];
+              copy[copy.length - 1] = { ...copy[copy.length - 1], content: next };
+              return copy;
+            });
+            if (index >= fullText.length) {
+              clearInterval(iv);
+              resolve();
+            }
+          }, 60);
+        });
+
+        // Persist final assistant message once streaming completes
+        const finalMsg = { ...assistantMessage, content: fullText };
+        if (sessionId) await persistMessage(finalMsg, sessionId);
+      } else {
+        setMessages((prev) => [...prev, assistantMessage]);
+        if (sessionId) {
+          await persistMessage(assistantMessage, sessionId);
+        }
       }
       await fetchSessions();
     } catch (error) {
+      console.error('Error in handleSendMessage:', error);
       const errorMessage = {
         role: 'assistant',
-        content: `Error: ${error.message || 'Something went wrong. Please check that the backend server is running and try again.'}`,
+        content: `Error: ${error.response?.data?.error || error.response?.data?.message || error.message || 'Something went wrong. Please check that the backend server is running and try again.'}`,
+        tool: null,
+        data: null,
+        success: false,
         timestamp: new Date().toISOString(),
       };
       setMessages((prev) => [...prev, errorMessage]);
@@ -300,8 +413,51 @@ function App() {
     navigate('/login', { replace: true });
   };
 
+  const renameSession = async (id, title) => {
+    try {
+      const res = await chatAPI.renameSession(id, title);
+      if (res.success) {
+        const updated = (sessions || []).map(s => (s._id === id || s.id === id ? { ...s, title } : s));
+        setSessions(updated);
+        localStorage.setItem('devinsight_sessions', JSON.stringify(updated));
+        if (currentSessionId === id) setSessionTitle(title);
+      } else {
+        console.error('Rename failed:', res.error);
+      }
+    } catch (e) {
+      console.error('Rename error:', e);
+    }
+  };
+
+  const deleteSession = async (id) => {
+    try {
+      const res = await chatAPI.deleteSession(id);
+      if (res.success) {
+        const remaining = (sessions || []).filter(s => !(s._id === id || s.id === id));
+        setSessions(remaining);
+        localStorage.setItem('devinsight_sessions', JSON.stringify(remaining));
+        // Remove stored messages and current session if it was deleted
+        localStorage.removeItem(`devinsight_messages_${id}`);
+        const wasCurrent = currentSessionId === id;
+        if (wasCurrent) {
+          if (remaining.length > 0) {
+            const next = remaining[0];
+            await loadSession(next._id || next.id);
+          } else {
+            // No sessions left: create a new one
+            await startNewSession();
+          }
+        }
+      } else {
+        console.error('Delete failed:', res.error);
+      }
+    } catch (e) {
+      console.error('Delete session error:', e);
+    }
+  };
+
   const Dashboard = () => (
-    <div className="flex h-screen bg-[#0B1224] text-white">
+    <div className="flex h-screen bg-black text-white">
       <Sidebar
         user={user}
         sessions={sessions}
@@ -309,9 +465,11 @@ function App() {
         onSelectSession={loadSession}
         onNewSession={startNewSession}
         onLogout={handleLogout}
+        onRenameSession={renameSession}
+        onDeleteSession={deleteSession}
       />
-      <div className="flex-1 flex flex-col">
-        <Header onNewChat={startNewSession} user={user} />
+      <div className="flex-1 flex flex-col bg-black">
+        <Header onNewChat={startNewSession} user={user} onToggleTheme={toggleTheme} theme={theme} />
         <ChatWindow
           messages={messages}
           onSendMessage={handleSendMessage}

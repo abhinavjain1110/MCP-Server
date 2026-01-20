@@ -3,6 +3,7 @@ import path from 'path';
 import { analyzeCode } from '../mcp/tools/analyzeCode.js';
 import { explainCode } from '../mcp/tools/explainCode.js';
 import { findBug } from '../mcp/tools/findBug.js';
+import { findBugStatic } from '../mcp/tools/findBugStatic.js';
 import { refactor } from '../mcp/tools/refactor.js';
 import { runTests } from '../mcp/tools/runTests.js';
 import { gitHistory } from '../mcp/tools/gitHistory.js';
@@ -26,34 +27,24 @@ router.post('/explain', async (req, res) => {
 
     logger.info(`[explainCode] Request received for: ${filePath}`);
     const result = await explainCode(filePath, query || null);
-    
-    // Handle error response from explainCode (when file not found or other errors)
+
     if (result.success === false) {
       logger.warn(`[explainCode] Operation failed: ${result.error || result.message}`);
-      return res.status(404).json({
+      const statusCode = (result.error || '').toLowerCase().includes('not found') || (result.message || '').toLowerCase().includes('not found') ? 404 : 400;
+      return res.status(statusCode).json({
         success: false,
         tool: 'explainCode',
-        explanation: result.message || result.error || 'File not found',
-        message: result.message || result.error || 'File not found',
-        error: result.error || 'File not found',
-        details: result.details || `Searched paths: ${result.searchedPaths?.join(', ') || 'none'}`,
-        searchedPaths: result.searchedPaths || [],
+        message: result.message || result.error || 'Failed to explain code',
         data: null
       });
     }
-    
-    // Success response - return explanation directly
-    logger.info(`[explainCode] Successfully explained ${result.filePath || filePath}`);
+
+    logger.info(`[explainCode] Successfully explained ${result.data?.filePath || filePath}`);
     return res.status(200).json({
       success: true,
       tool: 'explainCode',
-      explanation: result.explanation, // Full AI explanation text
-      message: `Code explanation generated for ${path.basename(result.filePath)}`,
-      data: {
-        filePath: result.filePath,
-        ragContext: result.ragContext || [],
-        metadata: result.metadata || {}
-      }
+      message: result.message || `Code explanation generated for ${path.basename(result.data?.filePath || filePath)}`,
+      data: result.data || null
     });
   } catch (error) {
     logger.error('[explainCode] Unexpected error:', error);
@@ -75,30 +66,30 @@ router.post('/analyze', async (req, res) => {
     }
 
     logger.info(`[analyzeCode] Processing request for ${filePath}`);
-    const result = await analyzeCode(filePath);
+    let result;
+    try {
+      result = await analyzeCode(filePath);
+    } catch (error) {
+      logger.error('[analyzeCode] Unexpected error:', error);
+      return res.status(500).json(formatErrorResponse('analyzeCode', error));
+    }
     
     if (result.success === false) {
-      return res.status(500).json({
+      const statusCode = (result.error || '').toLowerCase().includes('not found') || (result.message || '').toLowerCase().includes('not found') ? 404 : 400;
+      return res.status(statusCode).json({
         success: false,
         tool: 'analyzeCode',
-        explanation: result.error || 'Failed to analyze code',
-        error: result.error,
+        message: result.message || result.error || 'Failed to analyze code',
         data: null
       });
     }
-    
-    logger.info(`[analyzeCode] Successfully analyzed ${result.file || filePath}`);
+
+    logger.info(`[analyzeCode] Successfully analyzed ${result.data?.file || filePath}`);
     return res.status(200).json({
       success: true,
       tool: 'analyzeCode',
-      explanation: result.explanation,
-      message: `Code analysis completed for ${path.basename(result.file)}`,
-      data: {
-        file: result.file,
-        metrics: result.metrics,
-        linting: result.linting,
-        smells: result.smells
-      }
+      message: result.message || `Code analysis completed for ${path.basename(result.data?.file || filePath)}`,
+      data: result.data || null
     });
   } catch (error) {
     logger.error('analyzeCode error:', error);
@@ -108,48 +99,75 @@ router.post('/analyze', async (req, res) => {
 
 /**
  * POST /api/mcp/find-bug
- * Find bugs from error traceback
+ * Find bugs from error traceback OR static analysis of a file
  */
 router.post('/find-bug', async (req, res) => {
   try {
-    const { traceback } = req.body;
+    const { traceback, filePath } = req.body;
     
-    if (!traceback) {
-      logger.warn('findBug: Missing traceback parameter');
-      return res.status(400).json(formatErrorResponse('findBug', new Error('traceback is required')));
-    }
-
-    logger.info('[findBug] Processing traceback');
-    const result = await findBug(traceback);
-    
-    if (result.success === false || !result.structured) {
+    // Determine if this is static analysis (filePath) or traceback analysis
+    if (filePath) {
+      // Static bug detection for a file
+      logger.info(`[findBug] Static analysis requested for: ${filePath}`);
+      let result;
+      try {
+        result = await findBugStatic(filePath);
+      } catch (error) {
+        logger.error('[findBug] Unexpected error in static analysis:', error);
+        return res.status(500).json(formatErrorResponse('findBug', error));
+      }
+      
+      if (result.success === false) {
+        const statusCode = result.error?.includes('not found') ? 404 : 500;
+        return res.status(statusCode).json({
+          success: false,
+          tool: 'findBug',
+          explanation: result.message || result.error || 'Failed to analyze bugs',
+          message: result.message || result.error || 'Failed to analyze bugs',
+          error: result.error || 'Unknown error',
+          data: null
+        });
+      }
+      
+      logger.info(`[findBug] Static analysis completed for ${result.data?.filePath || filePath}`);
       return res.status(200).json({
-        success: false,
+        success: true,
         tool: 'findBug',
-        explanation: result.message || 'No valid error traceback detected. Please provide a complete stack trace.',
-        message: result.message || 'No valid error traceback detected',
-        data: {
-          error: result.error,
-          stack: result.stack || []
-        }
+        explanation: result.explanation || 'Bug analysis completed',
+        message: result.message || `Found ${result.data?.bugCount || 0} potential bug(s)`,
+        data: result.data
       });
     }
     
+    // Traceback-based bug detection
+    if (!traceback) {
+      logger.warn('findBug: Missing traceback or filePath parameter');
+      return res.status(400).json(formatErrorResponse('findBug', new Error('traceback or filePath is required')));
+    }
+
+    logger.info('[findBug] Processing traceback');
+    let result;
+    try {
+      result = await findBug(traceback);
+    } catch (error) {
+      logger.error('[findBug] Unexpected error:', error);
+      return res.status(500).json(formatErrorResponse('findBug', error));
+    }
+    if (result.success === false) {
+      return res.status(400).json({
+        success: false,
+        tool: 'findBug',
+        message: result.message || 'No valid error traceback detected. Please provide a complete stack trace.',
+        data: null
+      });
+    }
+
     logger.info('[findBug] Analysis completed');
     return res.status(200).json({
       success: true,
       tool: 'findBug',
-      explanation: result.explanation || result.rootCause,
-      message: `Bug analysis completed. Found error in ${result.filePath || 'file'} at line ${result.lineNumber || 'unknown'}.`,
-      data: {
-        error: result.error,
-        stack: result.stack,
-        rootCause: result.rootCause,
-        suggestions: result.suggestions,
-        relevantFiles: result.relevantFiles,
-        filePath: result.filePath,
-        lineNumber: result.lineNumber
-      }
+      message: result.message || `Bug analysis completed for ${result.data?.filePath || 'file'}`,
+      data: result.data || null
     });
   } catch (error) {
     logger.error('findBug error:', error);
@@ -163,7 +181,7 @@ router.post('/find-bug', async (req, res) => {
  */
 router.post('/refactor', async (req, res) => {
   try {
-    const { filePath, styleGuide } = req.body;
+    const { filePath, styleGuide, debug } = req.body;
     
     if (!filePath) {
       logger.warn('refactor: Missing filePath parameter');
@@ -171,32 +189,51 @@ router.post('/refactor', async (req, res) => {
     }
 
     logger.info(`[refactor] Processing request for ${filePath}`);
-    const result = await refactor(filePath, styleGuide || null);
+    let result;
+    try {
+      // Forward debug flag so clients can opt into verbose output
+      result = await refactor(filePath, styleGuide || null, !!debug);
+    } catch (error) {
+      logger.error('[refactor] Unexpected error:', error);
+      return res.status(500).json(formatErrorResponse('refactor', error));
+    }
     
     if (result.success === false) {
-      return res.status(500).json({
+      const statusCode = result.error?.includes('not found') || result.message?.includes('not found') ? 404 : 500;
+      return res.status(statusCode).json({
         success: false,
         tool: 'refactor',
-        explanation: result.error || 'Failed to refactor code',
-        error: result.error,
+        explanation: result.error || result.message || 'Failed to refactor code',
+        message: result.error || result.message || 'Failed to refactor code',
+        error: result.error || 'Unknown error',
         data: null
       });
     }
     
-    logger.info(`[refactor] Successfully refactored ${result.file || filePath}`);
+    logger.info(`[refactor] Successfully refactored ${result?.data?.filePath || result.file || filePath}`);
+
+    // Prevent client-side caching of tool responses which can show stale results
+    res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.set('Pragma', 'no-cache');
+    res.set('Expires', '0');
+
+    // Normalize response shape: prefer structured `result.data` when present
+    const responseData = result.data || {
+      file: result.file,
+      original: result.original,
+      refactored: result.refactored,
+      diff: result.diff,
+      changes: result.changes || {},
+      rationale: result.rationale,
+    };
+
     return res.status(200).json({
       success: true,
       tool: 'refactor',
-      explanation: result.explanation,
-      message: `Refactoring completed for ${path.basename(result.file)}. ${result.changes.linesAdded} lines added, ${result.changes.linesRemoved} lines removed.`,
-      data: {
-        file: result.file,
-        original: result.original,
-        refactored: result.refactored,
-        diff: result.diff,
-        changes: result.changes,
-        rationale: result.rationale
-      }
+      explanation: result.explanation || responseData.explanation || 'Refactoring completed',
+      message: result.message || `Refactoring completed for ${path.basename(responseData.file || filePath)}.`,
+      data: responseData,
+      _meta: debug ? { debug: true } : undefined,
     });
   } catch (error) {
     logger.error('refactor error:', error);
@@ -213,7 +250,13 @@ router.post('/run-tests', async (req, res) => {
     const { testPath, cwd } = req.body;
     
     logger.info('[runTests] Starting test execution');
-    const result = await runTests(testPath || null, { cwd: cwd || null });
+    let result;
+    try {
+      result = await runTests(testPath || null, { cwd: cwd || null });
+    } catch (error) {
+      logger.error('[runTests] Unexpected error:', error);
+      return res.status(500).json(formatErrorResponse('runTests', error));
+    }
     
     logger.info(`[runTests] Tests completed - ${result.success ? 'PASSED' : 'FAILED'}`);
     return res.status(200).json({
@@ -222,8 +265,8 @@ router.post('/run-tests', async (req, res) => {
       explanation: result.explanation || (result.success ? `All tests passed (${result.summary?.passed || 0}/${result.summary?.total || 0}).` : `Tests completed with ${result.summary?.failed || 0} failure(s).`),
       message: result.success ? `All tests passed (${result.summary?.passed || 0}/${result.summary?.total || 0}).` : `Tests completed with ${result.summary?.failed || 0} failure(s) out of ${result.summary?.total || 0} total.`,
       data: {
-        summary: result.summary,
-        failures: result.failures,
+        summary: result.summary || {},
+        failures: result.failures || [],
         aiSummary: result.aiSummary,
         raw: result.raw
       }
@@ -243,14 +286,21 @@ router.get('/git-history', async (req, res) => {
     const { query, repoPath } = req.query;
     
     logger.info(`[gitHistory] Fetching history${query ? ` for query: ${query}` : ''}`);
-    const result = await gitHistory(query || null, repoPath || null);
+    let result;
+    try {
+      result = await gitHistory(query || null, repoPath || null);
+    } catch (error) {
+      logger.error('[gitHistory] Unexpected error:', error);
+      return res.status(500).json(formatErrorResponse('gitHistory', error));
+    }
     
     if (result.success === false) {
       return res.status(500).json({
         success: false,
         tool: 'gitHistory',
-        explanation: result.explanation || result.error || 'Failed to get git history',
-        error: result.error,
+        explanation: result.explanation || result.error || result.message || 'Failed to get git history',
+        message: result.message || result.error || 'Failed to get git history',
+        error: result.error || 'Unknown error',
         data: null
       });
     }
@@ -259,14 +309,14 @@ router.get('/git-history', async (req, res) => {
     return res.status(200).json({
       success: true,
       tool: 'gitHistory',
-      explanation: result.explanation,
+      explanation: result.explanation || `Found ${result.totalCommits || 0} commit(s)`,
       message: `Found ${result.totalCommits || 0} commit(s)${query && query !== 'all' ? ` matching "${query}"` : ''}.`,
       data: {
-        query: result.query,
-        totalCommits: result.totalCommits,
-        commits: result.commits,
+        query: result.query || query || 'all',
+        totalCommits: result.totalCommits || 0,
+        commits: result.commits || [],
         summary: result.summary,
-        repository: result.repository
+        repository: result.repository || {}
       }
     });
   } catch (error) {

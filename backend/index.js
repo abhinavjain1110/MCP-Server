@@ -200,6 +200,38 @@ app.post('/api/chat/sessions/:id/messages', authenticate, async (req, res) => {
   }
 });
 
+// Rename a session
+app.patch('/api/chat/sessions/:id', authenticate, async (req, res) => {
+  try {
+    const { title } = req.body || {};
+    if (typeof title !== 'string' || title.trim().length === 0) {
+      return res.status(400).json({ success: false, error: 'title is required' });
+    }
+    const session = await ChatSession.findOne({ _id: req.params.id, user: req.user.id });
+    if (!session) return res.status(404).json({ success: false, error: 'Session not found' });
+    session.title = title.slice(0, 200);
+    await session.save();
+    const sessionData = session.toObject ? session.toObject() : session;
+    sessionData.id = sessionData._id.toString();
+    return res.status(200).json({ success: true, data: sessionData });
+  } catch (error) {
+    logger.error('Rename session error:', error);
+    return res.status(500).json({ success: false, error: 'Failed to rename session' });
+  }
+});
+
+// Delete a session
+app.delete('/api/chat/sessions/:id', authenticate, async (req, res) => {
+  try {
+    const session = await ChatSession.findOneAndDelete({ _id: req.params.id, user: req.user.id });
+    if (!session) return res.status(404).json({ success: false, error: 'Session not found' });
+    return res.status(200).json({ success: true, data: { id: req.params.id } });
+  } catch (error) {
+    logger.error('Delete session error:', error);
+    return res.status(500).json({ success: false, error: 'Failed to delete session' });
+  }
+});
+
 // Register MCP routes
 app.use('/api/mcp', mcpRoutes);
 
